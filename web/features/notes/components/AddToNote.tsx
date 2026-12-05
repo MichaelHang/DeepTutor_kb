@@ -4,15 +4,8 @@ import type { FavoriteSnapshot } from '@/lib/favorite-content'
 import { useState } from 'react'
 import { FilePlus2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import {
-  listNotes,
-  createNote,
-  getNote,
-  saveNote,
-  noteRequest,
-  type NoteSummary,
-} from '@/lib/notes-api'
-import { notifyCoWriterChanged } from '@/lib/co-writer-events'
+import { listNotes, type NoteSummary } from '@/lib/notes-api'
+import { addNoteClip } from '@/features/notes/model/note-clips'
 export default function AddToNote({
   title,
   markdown,
@@ -41,32 +34,22 @@ export default function AddToNote({
     setBusy(true)
     setError('')
     try {
-      let id = target
-      if (!id) {
-        const doc = await createNote(title)
-        id = doc.id
-        setTarget(id)
-        setPages(current => [{ ...doc, preview: doc.content.slice(0, 160) }, ...(current || [])])
-      }
-      const page = await getNote(id)
-      if (page.blocks === null && page.content.trim()) {
-        const { parseLegacyNoteContent } = await import('./NoteEditor')
-        await saveNote(id, {
-          blocks: parseLegacyNoteContent(page.content),
-          expected_revision: page.revision,
-        })
-      }
-      await noteRequest(`/${id}/clips`, {
+      const id = await addNoteClip({
+        noteId: target,
         title,
         markdown,
-        source_url: sourceUrl,
-        source_id: sourceId,
-        favorite_type: favorite?.type || '',
-        summary: favorite?.summary || '',
-        favorite_metadata: favorite?.metadata || {},
+        sourceUrl,
+        sourceId,
+        favorite,
       })
+      if (!target) {
+        // A page was created for this clip: refresh the list so the new page
+        // shows with its own title instead of a placeholder.
+        setTarget(id)
+        const refreshed = await listNotes()
+        setPages(refreshed.documents)
+      }
       setSaved(true)
-      notifyCoWriterChanged()
       onSaved?.()
     } catch (err) {
       setError(String(err))

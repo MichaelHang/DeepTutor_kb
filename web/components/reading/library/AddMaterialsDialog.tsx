@@ -132,10 +132,18 @@ export function AddMaterialsDialog({
 
   // A file over the limit is refused here rather than sent: past the proxy's
   // body cap the request is truncated and never settles cleanly (#3151).
+  // Documents, audio and video have their own ceilings, so the limit that
+  // applies is the one the server enforces for that file.
+  const oversizedLimitFor = useCallback((item: PendingItem): number | null => {
+    if (!item.file) return null;
+    const limit = limits ? sizeLimitFor(item.file.name, limits) : maxBytes;
+    if (limit === null || limit <= 0) return null;
+    return item.file.size > limit ? limit : null;
+  }, [limits, maxBytes]);
+
   const isOversized = useCallback(
-    (item: PendingItem) =>
-      maxBytes !== null && !!item.file && item.file.size > maxBytes,
-    [maxBytes],
+    (item: PendingItem) => oversizedLimitFor(item) !== null,
+    [oversizedLimitFor],
   );
   const hasOversized = items.some(isOversized);
 
@@ -162,13 +170,13 @@ export function AddMaterialsDialog({
   const addFiles = useCallback(
     (files: File[]) => {
       if (!files.length) return;
-      // An oversized file is refused here rather than after a long upload
-      // that the server would only refuse at the end. Documents, audio and
-      // video have their own ceilings.
-      const accepted = limits
-        ? files.filter((file) => file.size <= sizeLimitFor(file.name, limits))
-        : files;
-      const rejected = files.filter((file) => !accepted.includes(file));
+      // An oversized file is named here rather than after a long upload that
+      // the server would only refuse at the end. It still joins the list, so
+      // the learner sees which file it is and can remove it (#3151).
+      // Documents, audio and video have their own ceilings.
+      const rejected = limits
+        ? files.filter((file) => file.size > sizeLimitFor(file.name, limits))
+        : [];
       if (rejected.length) {
         const first = rejected[0];
         setError(
@@ -178,11 +186,10 @@ export function AddMaterialsDialog({
           }),
         );
       }
-      if (!accepted.length) return;
       setItems((current) => [
         ...current,
-        ...accepted.map((file) => ({
-          key: `file:${file.name}:${file.size}:${current.length}`,
+        ...files.map((file, index) => ({
+          key: `file:${file.name}:${file.size}:${current.length + index}`,
           kind: "file" as const,
           label: file.name,
           file,
@@ -554,7 +561,7 @@ export function AddMaterialsDialog({
                 <PendingRow
                   key={item.key}
                   item={item}
-                  limitBytes={isOversized(item) ? maxBytes : null}
+                  limitBytes={oversizedLimitFor(item)}
                   onRemove={() => removeItem(item.key)}
                   onDecide={(decision) => setDecision(item.key, decision)}
                 />

@@ -2966,6 +2966,16 @@ export default function ChatWorkspace() {
                       text={selectedPassage.text}
                       anchor={selectedPassage.anchor}
                       agents={agentOptions}
+                      sourceUrl={
+                        state.sessionId
+                          ? `/chat/${encodeURIComponent(state.sessionId)}`
+                          : ""
+                      }
+                      sourceId={
+                        selectedPassage.messageId == null
+                          ? ""
+                          : String(selectedPassage.messageId)
+                      }
                       onAddToChat={addSelectedPassageToChat}
                       onAsk={askAboutSelectedPassage}
                       onDismiss={dismissSelectedPassage}

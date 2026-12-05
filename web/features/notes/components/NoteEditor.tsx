@@ -11,6 +11,7 @@ import {
 import dynamic from 'next/dynamic'
 import type { FavoriteSnapshot } from '@/lib/favorite-content'
 import NoteFavoriteBlock from './NoteFavoriteBlock'
+import NoteClipBlock from './NoteClipBlock'
 import {
   createExtension,
   BlockNoteSchema,
@@ -118,7 +119,6 @@ import {
   noteDate,
 } from './NoteRichBlocks'
 
-const Markdown = dynamic(() => import('@/components/common/MarkdownRenderer'), { ssr: false })
 const LearningContent = dynamic(() => import('./NoteLearningContent'), { ssr: false })
 
 const math = createReactBlockSpec(
@@ -198,17 +198,16 @@ const clip = createReactBlockSpec(
           />
         )
       return (
-        <div className="dt-note-clip" contentEditable={false}>
-          <details open>
-            <summary>{block.props.title || t('Excerpt')}</summary>
-            <Markdown content={block.props.markdown} />
-          </details>
-          {block.props.sourceUrl && (
-            <a data-note-source href={block.props.sourceUrl}>
-              {t('Return to source')}
-            </a>
-          )}
-        </div>
+        <NoteClipBlock
+          title={block.props.title}
+          markdown={block.props.markdown}
+          sourceUrl={block.props.sourceUrl}
+          onSave={markdown => {
+            // The excerpt becomes the learner's own text; the label above it
+            // still says where the passage was taken from.
+            editor.updateBlock(block, { props: { markdown } })
+          }}
+        />
       )
     },
   }
