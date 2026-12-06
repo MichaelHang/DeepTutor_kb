@@ -232,7 +232,17 @@ async function expectJson<T>(response: Response): Promise<T> {
     return new Promise(() => {});
   }
   if (!response.ok) {
-    throw new Error(`Request failed: ${response.status}`);
+    // Surface FastAPI's `detail` when there is one: "Move the complete
+    // workspace from Settings → Data migration" is actionable,
+    // "Request failed: 409" is not.
+    let detail = "";
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") detail = body.detail;
+    } catch {
+      /* non-JSON error body — fall back to the status line */
+    }
+    throw new Error(detail || `Request failed: ${response.status}`);
   }
   return response.json() as Promise<T>;
 }
