@@ -723,9 +723,32 @@ async def test_a_kb_tool_kept_only_for_the_cache_refuses_every_knowledge_base(
 
     kwargs = rag_kwargs(detached)
     assert kwargs["_attached_kb_names"] == []
-    with pytest.raises(ValueError, match="not attached"):
-        await RAGTool().execute(**kwargs)
+    # A refusal is an answer, not a broken tool: the model has to be able to
+    # tell "nothing is attached this turn" from "the knowledge base is gone".
+    result = await RAGTool().execute(**kwargs)
+    assert result.success is False
+    assert result.metadata["error_type"] == "knowledge_base_not_attached"
+    assert "not attached" in result.content
     assert "_attached_kb_names" not in rag_kwargs(reattached, knowledge_bases=["my-kb"])
+
+
+@pytest.mark.asyncio
+async def test_a_detached_turn_tells_the_model_that_no_knowledge_base_is_attached(
+    _plain_kbs: None,
+) -> None:
+    conversation = _Conversation(language="en")
+    attached = await conversation.turn("What does chapter 2 say?", knowledge_bases=["my-kb"])
+    detached = await conversation.turn("Thanks. And in general?")
+
+    def kb_note(turn: dict[str, Any]) -> str:
+        blocks = {block.name: block.content for block in turn["pipeline"]._last_prompt_blocks}
+        return blocks.get("knowledge_base_note", "")
+
+    assert "Attached knowledge bases: my-kb" in kb_note(attached)
+    # Without this the model calls rag with the name it remembers and reads
+    # the refusal as a broken knowledge base.
+    assert "No knowledge base is attached to this turn" in kb_note(detached)
+    assert "rag" in kb_note(detached)
 
 
 @pytest.mark.asyncio

@@ -2470,8 +2470,6 @@ class AgenticLoopPipeline:
         return cleaned.strip("_") or "direct"
 
     def _kb_system_note(self, context: UnifiedContext) -> str:
-        if not self._selected_kbs(context):
-            return ""
         rag_note = ""
         # Coexisting rag KBs only: when an Obsidian vault owns the turn, its own
         # system block covers the vault, and this note tells the model the
@@ -2486,6 +2484,25 @@ class AgenticLoopPipeline:
                 else (
                     f"Attached knowledge bases: {joined}. When calling rag, kb_name "
                     "must be one of these names."
+                )
+            )
+        elif not self._selected_kbs(context) and getattr(self, "_kb_tools_sticky_only", False):
+            # The KB tools stay mounted so ``tools[]`` — and the provider's
+            # prompt cache with it — survives a detach. Without this the model
+            # calls ``rag`` with the name it remembers, the tool refuses, and a
+            # missing attachment reads as a broken knowledge base. A turn that
+            # still carries a knowledge base of its own (a PageIndex library,
+            # read through its own SDK tools) is not a turn without one.
+            rag_note = (
+                "本轮没有挂载任何知识库。rag / kb_files 仍在工具列表里，但无法使用："
+                "不要调用它们，也不要把这当成知识库故障；请直接根据已有内容回答，"
+                "或请用户挂载知识库后再检索。"
+                if self.language == "zh"
+                else (
+                    "No knowledge base is attached to this turn. rag / kb_files are "
+                    "still listed among the tools but cannot be used: do not call them, "
+                    "and do not read that as a broken knowledge base — answer from what "
+                    "you already have, or ask the user to attach one before searching."
                 )
             )
         return rag_note + self._kb_manifest_system_note() + self._pageindex_system_note()

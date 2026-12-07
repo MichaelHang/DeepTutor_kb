@@ -118,19 +118,39 @@ def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[di
     return sources
 
 
-def _require_attached_kb(kb_name: str, kwargs: dict[str, Any]) -> None:
+def _detached_kb_result(kb_name: str, kwargs: dict[str, Any]) -> ToolResult | None:
     """Refuse a knowledge base outside the turn's attachment list.
 
     The list is reserved (the model cannot supply it) and only set when the
     caller scopes the turn, e.g. a chat that keeps the KB tools mounted after
     the user detached every knowledge base.
+
+    A refusal is an answer, not a broken tool. Nothing here says the knowledge
+    base is gone — saying so is exactly what made the model report that the
+    knowledge base "is unavailable" when only nothing was attached this turn.
     """
     attached = kwargs.get("_attached_kb_names")
     if attached is None or kb_name in attached:
-        return
-    raise ValueError(
-        f"Knowledge base '{kb_name}' is not attached to this turn; "
-        "ask the user to attach it before searching it."
+        return None
+    if attached:
+        content = (
+            f"Knowledge base '{kb_name}' is not attached to this turn (attached: "
+            f"{', '.join(str(name) for name in attached)}). Search the attached one "
+            "instead — do not retry with another name, and do not read this as a "
+            "broken knowledge base."
+        )
+    else:
+        content = (
+            f"No knowledge base is attached to this turn, so '{kb_name}' cannot be "
+            "searched. The knowledge base itself is fine — it is simply not attached "
+            "here. Do not call the search tools again; answer from what this "
+            "conversation already contains, or ask the user to attach the knowledge "
+            "base before searching it."
+        )
+    return ToolResult(
+        content=content,
+        success=False,
+        metadata={"error_type": "knowledge_base_not_attached", "kb_name": kb_name},
     )
 
 
@@ -488,7 +508,9 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("RAG requires an explicit kb_name.")
-        _require_attached_kb(kb_name, kwargs)
+        detached = _detached_kb_result(kb_name, kwargs)
+        if detached is not None:
+            return detached
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
         from deeptutor.services.rag.source_visuals import (
@@ -806,7 +828,9 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("kb_files requires an explicit kb_name.")
-        _require_attached_kb(kb_name, kwargs)
+        detached = _detached_kb_result(kb_name, kwargs)
+        if detached is not None:
+            return detached
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
 
@@ -902,7 +926,9 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
-        _require_attached_kb(kb_name, kwargs)
+        detached = _detached_kb_result(kb_name, kwargs)
+        if detached is not None:
+            return detached
 
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
