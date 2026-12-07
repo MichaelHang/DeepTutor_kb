@@ -202,10 +202,11 @@ const clip = createReactBlockSpec(
           title={block.props.title}
           markdown={block.props.markdown}
           sourceUrl={block.props.sourceUrl}
-          onSave={markdown => {
-            // The excerpt becomes the learner's own text; the label above it
-            // still says where the passage was taken from.
-            editor.updateBlock(block, { props: { markdown } })
+          onSave={patch => {
+            // The excerpt becomes the learner's own text, and the label above
+            // it can be renamed: a label derived from the passage is a
+            // fragment whenever the selection started mid-sentence.
+            editor.updateBlock(block, { props: patch })
           }}
         />
       )

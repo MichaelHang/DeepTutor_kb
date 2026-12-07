@@ -77,7 +77,8 @@ it('files the selection as a clip on the chosen page', async () => {
       '/page-1/clips',
       expect.objectContaining({
         markdown: '热力环流是空气受热不均形成的环流。',
-        title: '热力环流是空气受热不均形成的环流。',
+        // The title is a caption: the passage's own first line, trimmed.
+        title: '热力环流是空气受热不均形成的环流',
         source_url: '/chat/session-1',
         source_id: '42',
       })

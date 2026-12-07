@@ -153,6 +153,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Renaming the label: the input takes the place of the text it replaces. */
+.dt-note-clip-title-input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+}
+.dt-note-clip-title-input:focus {
+  border-color: color-mix(in srgb, var(--primary) 60%, transparent);
+}
 /* The edit affordance stays out of the way until the card is looked at. */
 .dt-note-clip-edit {
   display: inline-flex;

@@ -34,12 +34,34 @@ export async function listNoteTargets(): Promise<NoteClipTarget[]> {
  *
  * A table opens with its header row; its cells name the passage better than
  * a row of pipes.
+ *
+ * The label is read as a caption, so it is trimmed of the parts that say
+ * nothing about the passage: an assistant's opener ("好的，…") and the
+ * punctuation a mid-sentence selection carries at both ends. What is left is
+ * still a fragment when the selection started mid-sentence — which is why the
+ * label can be renamed on the page.
  */
 export function clipLabel(text: string): string {
-  const label = tableLabel(text) ?? (text.trim().split(/\n+/)[0] || '').trim()
+  const raw = tableLabel(text) ?? (text.trim().split(/\n+/)[0] || '').trim()
+  if (!raw) return ''
+  const label = raw
+    .replace(OPENER_ALWAYS, '')
+    .replace(OPENER_AFTER_COMMA, '')
+    .replace(OPENER_LATIN, '')
+    .replace(EDGE, '')
   if (!label) return ''
   return label.length > 48 ? `${label.slice(0, 48)}…` : label
 }
+
+/** Openers that read as an opener even without punctuation after them. */
+const OPENER_ALWAYS = /^(?:好的|当然可以|当然没问题|以下是|以下为)[，,：:、。！!]?\s*/
+/** Openers that only read as an opener when a comma follows them. */
+const OPENER_AFTER_COMMA =
+  /^(?:当然|没问题|下面(?:是|为|给)?|我来(?:为|先)?|我将(?:为|先)?|首先|让我们|简单来说|总结一下)[，,：:]\s*/
+/** The same, for an answer that opens in English. */
+const OPENER_LATIN = /^(?:sure|certainly|of course|okay|ok)\b[.,!\s]*/i
+/** Punctuation a mid-sentence selection carries at both of its ends. */
+const EDGE = /^[\s，,。、；;：:！!？?…—–•·「『]+|[\s，,。、；;：:！!？?…]+$/g
 
 function tableLabel(text: string): string | null {
   const lines = text.trim().split(/\n+/)

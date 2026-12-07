@@ -138,7 +138,7 @@ export default function SelectionActions({
       try {
         const id = await addNoteClip({
           noteId,
-          title: clipLabel(text),
+          title: clipLabel(text) || t('Excerpt'),
           markdown: text,
           sourceUrl,
           sourceId,
