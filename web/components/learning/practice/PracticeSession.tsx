@@ -1,7 +1,7 @@
 'use client'
 
 import Markdown from '@/components/common/MarkdownRenderer'
-import { practiceMarkdown } from '@/lib/practice-content'
+import { optionLayoutGrid, practiceMarkdown } from '@/lib/practice-content'
 import { randomUuid } from '@/lib/random-uuid'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -262,7 +262,10 @@ function PracticeTurn({
             <p className="mt-3 text-xs text-muted-foreground">{t('Select all correct answers')}</p>
           )}
           {choices.length > 0 ? (
-            <fieldset disabled={revealed || busy} className="mt-6 grid gap-2">
+            <fieldset
+              disabled={revealed || busy}
+              className={`mt-6 grid gap-2 ${optionLayoutGrid(entry.option_layout)}`}
+            >
               <legend className="sr-only">{t('Your answer')}</legend>
               {choices.map(([key, text]) => {
                 const selected = multi ? answer.split(',').includes(key) : answer === key
@@ -361,7 +364,7 @@ function PracticeTurn({
                   />
                   {entry.explanation && (
                     <div className="mt-3 border-t border-border pt-3">
-                      <Markdown learningTextSize={16} content={entry.explanation} />
+                      <Markdown learningTextSize={16} content={practiceMarkdown(entry.explanation)} />
                     </div>
                   )}
                 </div>

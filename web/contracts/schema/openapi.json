@@ -2755,6 +2755,21 @@
       },
       "CommitRequest": {
         "properties": {
+          "questions": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Questions"
+          },
           "token": {
             "maxLength": 32,
             "minLength": 32,
@@ -4852,6 +4867,39 @@
             ],
             "title": "Bookmarked"
           },
+          "correct_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct Answer"
+          },
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explanation"
+          },
           "followup_session_id": {
             "anyOf": [
               {
@@ -4873,6 +4921,58 @@
               }
             ],
             "title": "Is Correct"
+          },
+          "option_layout": {
+            "anyOf": [
+              {
+                "enum": [
+                  "1col",
+                  "2col",
+                  "4col"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Option Layout"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Options"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "question_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Type"
           },
           "resolved": {
             "anyOf": [
@@ -4901,6 +5001,28 @@
               }
             ],
             "title": "Result"
+          },
+          "source_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Title"
+          },
+          "user_answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Answer"
           }
         },
         "title": "EntryUpdateRequest",
@@ -8728,6 +8850,11 @@
             "title": "Material Title",
             "type": "string"
           },
+          "option_layout": {
+            "default": "1col",
+            "title": "Option Layout",
+            "type": "string"
+          },
           "options": {
             "additionalProperties": {
               "type": "string"
@@ -8865,6 +8992,11 @@
               "import"
             ],
             "title": "Source",
+            "type": "string"
+          },
+          "source_title": {
+            "default": "",
+            "title": "Source Title",
             "type": "string"
           },
           "turn_id": {

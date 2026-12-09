@@ -125,6 +125,30 @@ _NOT_RECYCLED_ENTRY_SQL = (
     " WHERE s.id = {entries}.session_id AND s.deleted_at IS NOT NULL)"
 )
 
+# How a choice question's options sit on screen: one per row, two to a row
+# or four to a row. A question carries its own choice — one paper may want
+# its short answers in a row and its long ones on their own lines.
+OPTION_LAYOUTS = ("1col", "2col", "4col")
+DEFAULT_OPTION_LAYOUT = "1col"
+
+# A Markdown picture in a question stem. The closing parenthesis is optional:
+# the row is cut short, and a half-written reference must not reach the list.
+_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)?")
+
+
+def _navigation_stem(text: str) -> str:
+    """A navigation row shows the question as words.
+
+    Pictures belong to the question card; a list of labels must not carry
+    their Markdown source.
+    """
+    plain = _MD_IMAGE.sub("", text).strip()
+    if plain:
+        return plain[:160]
+    # A question that is only a picture still needs a label.
+    labels = " ".join(match.group(1).strip() for match in _MD_IMAGE.finditer(text))
+    return labels[:160]
+
 
 def make_imported_session_id(source: str, external_id: str) -> str:
     """Build a deterministic, dedup-friendly id for an imported conversation.
@@ -387,6 +411,8 @@ class SQLiteSessionStore:
                     material_title TEXT NOT NULL DEFAULT '',
                     section_id TEXT NOT NULL DEFAULT '',
                     section_title TEXT NOT NULL DEFAULT '',
+                    source_title TEXT NOT NULL DEFAULT '',
+                    option_layout TEXT NOT NULL DEFAULT '1col',
                     score_trend TEXT NOT NULL DEFAULT 'new',
                     assessment_type TEXT NOT NULL DEFAULT '',
                     result TEXT NOT NULL DEFAULT '',
@@ -540,6 +566,8 @@ class SQLiteSessionStore:
             self._migrate_notebook_entry_origins(conn)
             # After the origin rebuild, which copies a fixed column list.
             self._migrate_notebook_entries_add_ai_verdict(conn)
+            self._migrate_notebook_entries_add_source_title(conn)
+            self._migrate_notebook_entries_add_option_layout(conn)
             self._migrate_assessment_attempt_origins(conn)
             self._migrate_assessment_attempt_link_state(conn)
             self._migrate_turn_runtime_columns(conn)
@@ -775,6 +803,45 @@ class SQLiteSessionStore:
             )
 
     @staticmethod
+    def _migrate_notebook_entries_add_source_title(
+        conn: sqlite3.Connection,
+    ) -> None:
+        """Back-fill ``source_title`` on legacy DBs.
+
+        A plain string naming where the question came from — a paper, a
+        workbook, a chat. It is deliberately not a material: an imported
+        question has no place inside the reading library, and borrowing
+        ``material_id`` for it made every imported file show up as a
+        phantom textbook in the review filters.
+        """
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)").fetchall()}
+        if not cols:
+            return
+        if "source_title" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN source_title TEXT NOT NULL DEFAULT ''"
+            )
+
+    @staticmethod
+    def _migrate_notebook_entries_add_option_layout(
+        conn: sqlite3.Connection,
+    ) -> None:
+        """Back-fill ``option_layout`` on legacy DBs.
+
+        How a choice question's options are laid out on screen: one per
+        row, two to a row or four to a row. It belongs to the question
+        itself, because one paper may want its short answers in a row and
+        its long ones on their own lines.
+        """
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(notebook_entries)").fetchall()}
+        if not cols:
+            return
+        if "option_layout" not in cols:
+            conn.execute(
+                "ALTER TABLE notebook_entries ADD COLUMN option_layout TEXT NOT NULL DEFAULT '1col'"
+            )
+
+    @staticmethod
     def _migrate_notebook_entries_add_ai_judgment(
         conn: sqlite3.Connection,
     ) -> None:
@@ -955,6 +1022,8 @@ class SQLiteSessionStore:
                     material_title TEXT NOT NULL DEFAULT '',
                     section_id TEXT NOT NULL DEFAULT '',
                     section_title TEXT NOT NULL DEFAULT '',
+                    source_title TEXT NOT NULL DEFAULT '',
+                    option_layout TEXT NOT NULL DEFAULT '1col',
                     score_trend TEXT NOT NULL DEFAULT 'new',
                     assessment_type TEXT NOT NULL DEFAULT '',
                     result TEXT NOT NULL DEFAULT '',
@@ -3548,8 +3617,8 @@ class SQLiteSessionStore:
                     assessment_type, result, mastery_path_id, knowledge_point_id,
                     attempt_count, hints_used, confidence, response_time, quality,
                     is_correct, resolved, bookmarked, followup_session_id,
-                    created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?)
+                    option_layout, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, '', ?, ?, ?)
                 ON CONFLICT(origin_type, origin_ref, turn_id, question_id) DO UPDATE SET
                     session_id = excluded.session_id,
                     question = excluded.question,
@@ -3565,6 +3634,10 @@ class SQLiteSessionStore:
                     END,
                     ai_verdict_json = CASE
                         WHEN ? THEN notebook_entries.ai_verdict_json ELSE ''
+                    END,
+                    option_layout = CASE
+                        WHEN ? THEN excluded.option_layout
+                        ELSE notebook_entries.option_layout
                     END,
                     source = excluded.source,
                     material_id = excluded.material_id,
@@ -3609,10 +3682,12 @@ class SQLiteSessionStore:
                     *assessment,
                     is_correct,
                     resolved_on_insert,
+                    item.get("option_layout") or "1col",
                     now,
                     now,
                     images_json is None,
                     keep_verdict,
+                    bool(item.get("option_layout")),
                 ),
             )
             upserted += 1
@@ -4206,6 +4281,10 @@ class SQLiteSessionStore:
             "material_title": (row["material_title"] or "") if "material_title" in keys else "",
             "section_id": (row["section_id"] or "") if "section_id" in keys else "",
             "section_title": (row["section_title"] or "") if "section_title" in keys else "",
+            "source_title": (row["source_title"] or "") if "source_title" in keys else "",
+            "option_layout": (row["option_layout"] or "1col")
+            if "option_layout" in keys
+            else "1col",
             "score_trend": (row["score_trend"] or "new") if "score_trend" in keys else "new",
             "assessment_type": assessment_type,
             "result": result,
@@ -4378,7 +4457,9 @@ class SQLiteSessionStore:
                 n.question, n.question_type, n.options_json,
                 n.correct_answer, n.explanation, n.difficulty,
                 n.user_answer, n.user_answer_images_json, n.source, n.material_id,
-                n.material_title, n.section_id, n.section_title, n.score_trend,
+                n.material_title, n.section_id, n.section_title, n.source_title,
+                n.option_layout,
+                n.score_trend,
                 n.assessment_type, n.result, n.mastery_path_id, n.knowledge_point_id,
                 n.attempt_count, n.hints_used, n.confidence, n.response_time, n.quality,
                 n.is_correct, n.resolved, n.bookmarked,
@@ -4422,11 +4503,11 @@ class SQLiteSessionStore:
 
         def read() -> list[dict[str, Any]]:
             with self._connect() as conn:
-                return [
+                rows = [
                     dict(row)
                     for row in conn.execute(
                         # Only a fixed table alias is substituted into the local predicate.
-                        "SELECT n.id, substr(n.question, 1, 160) AS question, "
+                        "SELECT n.id, substr(n.question, 1, 400) AS question, "
                         "n.session_id, COALESCE(s.title, '') AS session_title, "
                         "n.created_at, n.updated_at "  # nosec B608
                         "FROM notebook_entries n "
@@ -4435,6 +4516,9 @@ class SQLiteSessionStore:
                         + " ORDER BY n.updated_at DESC, n.id DESC"
                     ).fetchall()
                 ]
+            for row in rows:
+                row["question"] = _navigation_stem(str(row.get("question") or ""))
+            return rows
 
         return await self._run(read)
 
@@ -4707,12 +4791,27 @@ class SQLiteSessionStore:
             "ai_verdict",
             "result",
             "resolved",
+            "option_layout",
+            "question",
+            "question_type",
+            "options",
+            "correct_answer",
+            "explanation",
+            "difficulty",
+            "source_title",
         }
         fields = {k: v for k, v in updates.items() if k in allowed}
         if "ai_verdict" in fields:
-            fields["ai_verdict_json"] = _json_dumps(fields.pop("ai_verdict"))
+            verdict = fields.pop("ai_verdict")
+            # An empty verdict is no verdict: the column holds JSON, and a
+            # reader must see "not judged" rather than an empty object.
+            fields["ai_verdict_json"] = _json_dumps(verdict) if verdict else ""
+        if "options" in fields:
+            fields["options_json"] = _json_dumps(fields.pop("options") or {})
         if "result" in fields and fields["result"] not in ASSESSMENT_RESULTS:
             raise ValueError(f"Unsupported assessment result: {fields['result']}")
+        if "option_layout" in fields and fields["option_layout"] not in OPTION_LAYOUTS:
+            raise ValueError(f"Unsupported option layout: {fields['option_layout']}")
         if not fields:
             return False
         fields["updated_at"] = time.time()

@@ -62,6 +62,26 @@ it("separates legacy code fences without changing code or inline literals", () =
   );
 });
 
+it("keeps the line breaks a paper wrote", () => {
+  // A stem spread over three lines must not arrive as one run-on line.
+  expect(practiceMarkdown("已知 $x=1$\n求 $y=2$\n则（　）")).toBe(
+    "已知 $x=1$  \n求 $y=2$  \n则（　）"
+  );
+  // A blank line already ends the paragraph, so no break is added to it.
+  expect(practiceMarkdown("第一段\n\n第二段")).toBe("第一段\n\n第二段");
+  // A list starts its own block; the line before it keeps its own text.
+  expect(practiceMarkdown("题干：\n- 甲\n- 乙")).toBe("题干：\n- 甲\n- 乙");
+});
+
+it("leaves the lines of code and display maths alone", () => {
+  expect(practiceMarkdown("```python\nx = 1\ny = 2\n```")).toBe(
+    "```python\nx = 1\ny = 2\n```"
+  );
+  expect(practiceMarkdown("$$\n\\begin{matrix}\n1 & 2\n\\end{matrix}\n$$")).toBe(
+    "$$\n\\begin{matrix}\n1 & 2\n\\end{matrix}\n$$"
+  );
+});
+
 it("keeps the complete stem and choices visible while hiding answer evidence", async () => {
   const entry = {
     id: 1,

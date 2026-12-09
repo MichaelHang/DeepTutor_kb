@@ -9,16 +9,29 @@ import {
   CheckCheck,
   ExternalLink,
   MessageSquare,
+  Pencil,
   RotateCcw,
   Trash2,
   X,
 } from "lucide-react";
-import type { NotebookCategory, NotebookEntry } from "@/lib/notebook-api";
+import type { NotebookCategory, NotebookEntry, OptionLayout } from "@/lib/notebook-api";
 import { optionIsAnswer, questionResult, questionResultBadge } from "@/lib/question-bank-answers";
 import { bookRoute, masterySessionRoute } from "@/lib/learning-routes";
+import { apiUrl } from "@/lib/api";
 import CategoryMenu from "./CategoryMenu";
-import { practiceMarkdown } from "@/lib/practice-content";
+import OptionLayoutMenu from "./OptionLayoutMenu";
+import QuestionEditorDialog from "./QuestionEditorDialog";
+import { draftFromEntry, type QuestionDraft } from "@/lib/question-draft";
+import { optionLayoutGrid, practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
+
+/** Resolve a possibly-relative AttachmentStore URL to an absolute one so
+ *  ``<img src>`` works regardless of the API/frontend port pairing. */
+function resolveImageSrc(url: string | null | undefined): string | undefined {
+  if (!url) return undefined;
+  if (/^(https?:|data:|blob:)/i.test(url)) return url;
+  return apiUrl(url);
+}
 
 const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
@@ -76,6 +89,10 @@ interface QuestionCardProps {
   onFile: (categoryId: number) => Promise<boolean>;
   onUnfile: (categoryId: number) => Promise<boolean>;
   onCreateAndFile: (name: string) => Promise<boolean>;
+  /** How the options of this question are laid out on screen. */
+  onSetOptionLayout?: (layout: OptionLayout) => Promise<boolean>;
+  /** Correct the question itself. Resolve `false` to keep the dialog open. */
+  onEdit?: (draft: QuestionDraft) => Promise<boolean | void> | boolean | void;
 }
 
 function AnswerBlock({
@@ -147,13 +164,18 @@ export default function QuestionCard({
   onFile,
   onUnfile,
   onCreateAndFile,
+  onSetOptionLayout,
+  onEdit,
 }: QuestionCardProps) {
   const { t } = useTranslation();
   const [answersVisible, setAnswersVisible] = useState(!collapseAnswers);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [draft, setDraft] = useState<QuestionDraft | null>(null);
   const options = entry.options || {};
   const hasOptions = Object.keys(options).length > 0;
   const isCode = entry.question_type === "coding";
   const filed = entry.categories || [];
+  const answerImages = entry.user_answer_images || [];
   const result = questionResult(entry);
   const badge = questionResultBadge(entry);
   const showReviewState =
@@ -162,15 +184,19 @@ export default function QuestionCard({
     !!entry.session_id &&
     !entry.session_id.startsWith("reading-notebook:") &&
     !entry.session_id.startsWith("partner-notebook:");
+  // An imported question names the paper it came from. It has no origin
+  // reference worth showing, so the shared namespace stays out of the way.
+  const importedSource = entry.source === "import" ? entry.source_title || "" : "";
   const independentProvenance =
     !hasConversationSession &&
     entry.source !== "book" &&
     entry.source !== "immersive_reading" &&
     entry.source !== "mastery_path"
-      ? entry.material_title ||
+      ? importedSource ||
+        entry.material_title ||
         entry.section_title ||
         (entry.source === "partner_chat" ? entry.session_title : "") ||
-        entry.origin_ref ||
+        (entry.source === "import" ? "" : entry.origin_ref) ||
         ""
       : "";
 
@@ -254,6 +280,27 @@ export default function QuestionCard({
             onUnpick={onUnfile}
             onCreate={onCreateAndFile}
           />
+          {hasOptions && onSetOptionLayout && (
+            <OptionLayoutMenu
+              layout={entry.option_layout}
+              disabled={disabled}
+              onPick={onSetOptionLayout}
+            />
+          )}
+          <Tooltip label={t("Edit question")}>
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(draftFromEntry(entry));
+                setEditorOpen(true);
+              }}
+              disabled={disabled}
+              aria-label={t("Edit question")}
+              className="rounded-lg p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)] disabled:opacity-40"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+            </button>
+          </Tooltip>
           <Tooltip label={entry.bookmarked ? t("Unmark question") : t("Mark question")}>
             <button
               type="button"
@@ -320,13 +367,17 @@ export default function QuestionCard({
       {/* Aligned with the question text: checkbox (0.875rem) + gap (0.75rem). */}
       <div className="mt-3 space-y-2" style={{ paddingLeft: "1.625rem" }}>
         {hasOptions && (
-          <div className="space-y-1">
+          <div className={`grid gap-1.5 ${optionLayoutGrid(entry.option_layout)}`}>
             {Object.entries(options).map(([key, text]) => {
               const isUserAnswer =
                 answersVisible && optionIsAnswer(key, text, entry.user_answer || "");
               const isCorrectAnswer =
                 answersVisible && optionIsAnswer(key, text, entry.correct_answer || "");
-              const isWrongPick = isUserAnswer && result === "incorrect";
+              // A pick that is also right is not a wrong pick, however the
+              // question as a whole was scored — a multiple-select answer
+              // names several options and only some of them were wrong.
+              const isWrongPick =
+                isUserAnswer && !isCorrectAnswer && (result === "incorrect" || result === "partial");
               return (
                 <div
                   key={key}
@@ -409,6 +460,44 @@ export default function QuestionCard({
             </div>
           )}
 
+          {answerImages.length > 0 && (
+            <div className="mt-2">
+              {/* With no options the answer text already carries the label. */}
+              {hasOptions && (
+                <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                  {t("Your Answer")}
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                {answerImages.map(image => {
+                  const src = resolveImageSrc(image.url);
+                  return (
+                    <a
+                      key={image.id || image.url}
+                      href={src}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="overflow-hidden rounded-md border border-[var(--border)] bg-[var(--background)]"
+                    >
+                      {src ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={src}
+                          alt={image.filename}
+                          className="h-24 w-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex h-24 w-full items-center justify-center text-[10px] text-[var(--muted-foreground)]">
+                          {image.filename}
+                        </div>
+                      )}
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {entry.explanation && (
             <div className="rounded-lg border border-blue-200/60 bg-blue-50/30 px-3 py-2 dark:border-blue-900/40 dark:bg-blue-950/15">
               <div className="mb-1 text-[10.5px] font-medium uppercase tracking-wide text-blue-600 dark:text-blue-400">
@@ -417,7 +506,7 @@ export default function QuestionCard({
               <div className="text-[13px] leading-relaxed text-[var(--foreground)]">
                 <MarkdownRenderer
                   learningTextSize={16}
-                  content={entry.explanation}
+                  content={practiceMarkdown(entry.explanation)}
                   variant="prose"
                   className="text-[13px] leading-relaxed"
                   enableMath
@@ -520,6 +609,15 @@ export default function QuestionCard({
           </span>
         </div>
       </div>
+
+      {onEdit && (
+        <QuestionEditorDialog
+          open={editorOpen}
+          draft={draft}
+          onClose={() => setEditorOpen(false)}
+          onSave={next => onEdit(next)}
+        />
+      )}
     </li>
   );
 }

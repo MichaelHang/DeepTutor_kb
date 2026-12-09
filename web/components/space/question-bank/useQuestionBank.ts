@@ -21,7 +21,9 @@ import {
   type QuestionBankMaterial,
   type AssessmentSource,
   type ScoreTrend,
+  type OptionLayout,
 } from "@/lib/notebook-api";
+import { changedFields, type QuestionDraft } from "@/lib/question-draft";
 
 /**
  * What the learner is currently looking at.
@@ -105,6 +107,9 @@ export interface QuestionBankController {
   // own UI decisions (keep the menu open, keep the typed name).
   toggleBookmark: (entry: NotebookEntry) => Promise<boolean>;
   toggleResolved: (entry: NotebookEntry) => Promise<boolean>;
+  setOptionLayout: (entry: NotebookEntry, layout: OptionLayout) => Promise<boolean>;
+  /** Correct the question itself. Only the changed fields are written. */
+  editEntry: (entry: NotebookEntry, draft: QuestionDraft) => Promise<boolean>;
   removeEntry: (entry: NotebookEntry) => Promise<boolean>;
   fileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
   unfileEntries: (ids: number[], categoryId: number) => Promise<boolean>;
@@ -326,8 +331,38 @@ export function useQuestionBank(
     [refresh, withPending],
   );
 
-  const removeEntry = useCallback(
-    async (entry: NotebookEntry) => {
+  const setOptionLayout = useCallback(
+    async (entry: NotebookEntry, layout: OptionLayout) => {
+      return withPending([entry.id], async () => {
+        await updateNotebookEntry(entry.id, { option_layout: layout });
+        setItems(prev =>
+          prev.map(item => (item.id === entry.id ? { ...item, option_layout: layout } : item)),
+        );
+        await refresh();
+      });
+    },
+    [refresh, withPending],
+  );
+
+  const editEntry = useCallback(
+    async (entry: NotebookEntry, draft: QuestionDraft) => {
+      // Only what changed is written: the server releases the recorded grade
+      // when the stem, the options or the answer key move, so an untouched
+      // field must not travel with the edit.
+      const updates = changedFields(entry, draft);
+      if (!Object.keys(updates).length) return true;
+      return withPending([entry.id], async () => {
+        await updateNotebookEntry(entry.id, updates);
+        setItems(prev =>
+          prev.map(item => (item.id === entry.id ? { ...item, ...updates } : item)),
+        );
+        await refresh();
+      });
+    },
+    [refresh, withPending],
+  );
+
+  const removeEntry = useCallback(    async (entry: NotebookEntry) => {
       return withPending([entry.id], async () => {
         await deleteNotebookEntry(entry.id);
         setSelectedIds(prev => {
@@ -452,6 +487,8 @@ export function useQuestionBank(
       clearSelection,
       toggleBookmark,
       toggleResolved,
+      setOptionLayout,
+      editEntry,
       removeEntry,
       fileEntries,
       unfileEntries,
@@ -485,6 +522,8 @@ export function useQuestionBank(
       clearSelection,
       toggleBookmark,
       toggleResolved,
+      setOptionLayout,
+      editEntry,
       removeEntry,
       fileEntries,
       unfileEntries,

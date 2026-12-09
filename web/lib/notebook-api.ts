@@ -224,6 +224,10 @@ export interface NotebookEntry {
   material_title: string;
   section_id: string;
   section_title: string;
+  /** Where an imported question came from — a paper, a workbook. */
+  source_title?: string;
+  /** How the options sit on screen: one per row, two to a row, four to a row. */
+  option_layout?: OptionLayout;
   score_trend: ScoreTrend;
   assessment_type?: AssessmentType | "";
   result?: AssessmentResult;
@@ -277,6 +281,12 @@ export type AssessmentType = "quiz" | "focus_check" | "qualitative" | "review";
 export type AssessmentResult = "correct" | "incorrect" | "partial" | "ungraded";
 
 export type ScoreTrend = "new" | "improved" | "declined" | "unchanged";
+
+/** How a choice question's options sit on screen. */
+export type OptionLayout = "1col" | "2col" | "4col";
+
+export const OPTION_LAYOUTS: OptionLayout[] = ["1col", "2col", "4col"];
+export const DEFAULT_OPTION_LAYOUT: OptionLayout = "1col";
 
 export interface QuestionBankMaterial {
   source: AssessmentSource;
@@ -421,17 +431,35 @@ export async function lookupNotebookEntryByOrigin(
   return expectJson<NotebookEntry>(response);
 }
 
+/**
+ * The fields one entry accepts.
+ *
+ * Send only what changed: the server tells an omitted field apart from one
+ * explicitly set to nothing, and it releases the recorded grade when the
+ * stem, the options or the answer key move.
+ */
+export interface NotebookEntryUpdate {
+  bookmarked?: boolean;
+  followup_session_id?: string;
+  ai_judgment?: string;
+  ai_verdict?: QuizVerdict;
+  is_correct?: boolean;
+  result?: AssessmentResult;
+  resolved?: boolean;
+  option_layout?: OptionLayout;
+  question?: string;
+  question_type?: string;
+  options?: Record<string, string>;
+  correct_answer?: string;
+  explanation?: string;
+  difficulty?: string;
+  source_title?: string;
+  user_answer?: string;
+}
+
 export async function updateNotebookEntry(
   entryId: number,
-  updates: {
-    bookmarked?: boolean;
-    followup_session_id?: string;
-    ai_judgment?: string;
-    ai_verdict?: QuizVerdict;
-    is_correct?: boolean;
-    result?: AssessmentResult;
-    resolved?: boolean;
-  },
+  updates: NotebookEntryUpdate,
 ): Promise<void> {
   const response = await apiFetch(
     apiUrl(`/api/question-notebook/entries/${entryId}`),

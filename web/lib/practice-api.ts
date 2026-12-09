@@ -39,13 +39,54 @@ export interface PracticeAnalytics {
 }
 export const getPracticeAnalytics = (days = 30) =>
   request<PracticeAnalytics>(`/analytics?${params()}&days=${days}`)
+export interface PreviewQuestion {
+  question_id: string
+  question: string
+  question_type: string
+  options: Record<string, string>
+  correct_answer: string
+  explanation: string
+  difficulty: string
+  user_answer: string
+  source_title: string
+  option_layout: string
+  tags: string[]
+}
 export interface ImportPreview {
   token: string | null
   total: number
   valid: number
-  errors: { row: number; message: string }[]
+  errors: { row: number; sheet?: string; message: string }[]
+  /** Sheets without a question column: answer keys, scoring sheets. */
+  skipped_sheets?: string[];
   samples: { question: string; question_type: string; correct_answer: string; tags: string[] }[]
+  /** Every question, so the learner can correct one before it lands. */
+  questions?: PreviewQuestion[]
 }
+export const PRACTICE_IMPORT_EXTENSIONS = [
+  ".xlsx",
+  ".csv",
+  ".tsv",
+  ".json",
+  ".md",
+  ".markdown",
+  ".zip",
+] as const;
+
+/**
+ * Whether a file is one the importer can read.
+ *
+ * The check lives here rather than in the file input's `accept` attribute on
+ * purpose: the native picker filters by file kind, and a Markdown file it
+ * decides not to show cannot be picked at all — the learner is stuck with no
+ * way forward. Letting every file through and refusing it here keeps the
+ * picker usable and the refusal explicit.
+ */
+export function isPracticeImportFile(filename: string): boolean {
+  const lower = filename.toLowerCase();
+  return PRACTICE_IMPORT_EXTENSIONS.some(ext => lower.endsWith(ext));
+}
+
 export class PracticeRequestError extends Error {
   constructor(
     message: string,
@@ -108,8 +149,14 @@ export function previewPracticeImport(file: File, target: 'bank' | 'mistakes') {
   data.append('target', target)
   return request<ImportPreview>('/import/preview', { method: 'POST', body: data })
 }
-export const commitPracticeImport = (token: string) =>
-  request<{ created: number; duplicates: number }>('/import/commit', json({ token }))
+export const commitPracticeImport = (
+  token: string,
+  questions?: Record<string, unknown>[]
+) =>
+  request<{ created: number; duplicates: number; errors?: { row: number; message: string }[] }>(
+    '/import/commit',
+    json({ token, questions })
+  )
 export async function downloadPracticeTemplate(format: 'csv' | 'xlsx') {
   const response = await apiFetch(apiUrl(`${ROOT}/import/template?format=${format}`))
   if (!response.ok) throw new Error(`Request failed: ${response.status}`)

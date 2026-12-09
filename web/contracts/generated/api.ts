@@ -13560,6 +13560,12 @@ export interface components {
     };
     /** CommitRequest */
     readonly CommitRequest: {
+      /** Questions */
+      readonly questions?:
+        | readonly {
+            readonly [key: string]: unknown;
+          }[]
+        | null;
       /** Token */
       readonly token: string;
     };
@@ -14519,15 +14525,35 @@ export interface components {
       } | null;
       /** Bookmarked */
       readonly bookmarked?: boolean | null;
+      /** Correct Answer */
+      readonly correct_answer?: string | null;
+      /** Difficulty */
+      readonly difficulty?: string | null;
+      /** Explanation */
+      readonly explanation?: string | null;
       /** Followup Session Id */
       readonly followup_session_id?: string | null;
       /** Is Correct */
       readonly is_correct?: boolean | null;
+      /** Option Layout */
+      readonly option_layout?: ("1col" | "2col" | "4col") | null;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      } | null;
+      /** Question */
+      readonly question?: string | null;
+      /** Question Type */
+      readonly question_type?: string | null;
       /** Resolved */
       readonly resolved?: boolean | null;
       /** Result */
       readonly result?:
         ("correct" | "partial" | "incorrect" | "ungraded") | null;
+      /** Source Title */
+      readonly source_title?: string | null;
+      /** User Answer */
+      readonly user_answer?: string | null;
     };
     /** EpubPairingRequest */
     readonly EpubPairingRequest: {
@@ -16280,6 +16306,11 @@ export interface components {
        */
       readonly material_title: string;
       /**
+       * Option Layout
+       * @default 1col
+       */
+      readonly option_layout: string;
+      /**
        * Options
        * @default {}
        */
@@ -16367,6 +16398,11 @@ export interface components {
         | "book"
         | "partner_chat"
         | "import";
+      /**
+       * Source Title
+       * @default
+       */
+      readonly source_title: string;
       /**
        * Turn Id
        * @default

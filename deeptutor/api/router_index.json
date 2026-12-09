@@ -1,5 +1,5 @@
 {
-  "fingerprint": "40a44a7fe6eb34b11ecd6aac13d434bd1c7e05bc631564c7cebca3d241a2d6e4",
+  "fingerprint": "c73ba595fe33a952316e951cf46c82b2d9bdda96c340787f95872f65013afe1c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {

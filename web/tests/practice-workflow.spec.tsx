@@ -152,12 +152,13 @@ it("loads and saves equal question IDs in their own workspaces", async () => {
   expect(vi.mocked(api.savePracticeReview).mock.calls.map(call => call[2])).toEqual(["", "other"]);
 });
 
-it("previews import errors without committing any rows", async () => {
+it("skips the broken rows and imports the rest", async () => {
   vi.mocked(api.previewPracticeImport).mockResolvedValue({
-    token: null,
+    token: "b".repeat(32),
     total: 2,
     valid: 1,
     errors: [{ row: 3, message: "Answer is required" }],
+    skipped_sheets: ["答案"],
     samples: [],
   });
   render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
@@ -165,8 +166,45 @@ it("previews import errors without committing any rows", async () => {
     target: { files: [new File(["q,a"], "questions.csv")] },
   });
   expect(await screen.findByText(/Answer is required/)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Confirm import" })).toBeDisabled();
-  expect(api.commitPracticeImport).not.toHaveBeenCalled();
+  // The answer sheet holds no questions, so it is left out of the import.
+  expect(screen.getByText(/Sheet 答案/)).toBeInTheDocument();
+  const confirm = screen.getByRole("button", { name: "Confirm import" });
+  expect(confirm).not.toBeDisabled();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(api.commitPracticeImport).toHaveBeenCalledWith("b".repeat(32), undefined),
+  );
+});
+
+it("takes a Markdown paper or a ZIP bundle", async () => {
+  vi.mocked(api.previewPracticeImport).mockResolvedValue({
+    token: "c".repeat(32),
+    total: 1,
+    valid: 1,
+    errors: [],
+    samples: [],
+  });
+  render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
+  const input = screen.getByLabelText(/Choose a question file/) as HTMLInputElement;
+  // The picker offers every file: a native filter that hides the paper
+  // leaves the learner with no way to pick it at all.
+  expect(input.accept).toBe("");
+  fireEvent.change(input, {
+    target: { files: [new File(["[题目]\n1+1=?\n\n[答案]\n2"], "paper.md")] },
+  });
+  await waitFor(() =>
+    expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "bank"),
+  );
+});
+
+it("refuses a file the importer cannot read", async () => {
+  render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
+  const input = screen.getByLabelText(/Choose a question file/) as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { files: [new File(["%PDF-1.4"], "paper.pdf")] },
+  });
+  expect(await screen.findByText(/Unsupported file type/)).toBeInTheDocument();
+  expect(api.previewPracticeImport).not.toHaveBeenCalled();
 });
 
 it("keeps a successful preview available when import saving fails", async () => {
@@ -191,4 +229,45 @@ it("keeps a successful preview available when import saving fails", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
   await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
   expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "mistakes");
+});
+
+it("lays out the options of a previewed question without leaving the preview", async () => {
+  vi.mocked(api.previewPracticeImport).mockResolvedValue({
+    token: "d".repeat(32),
+    total: 1,
+    valid: 1,
+    errors: [],
+    samples: [],
+    questions: [
+      {
+        question_id: "import:1",
+        question: "Pick the primes",
+        question_type: "multi_choice",
+        options: { A: "2", B: "4", C: "5", D: "9" },
+        correct_answer: "A,C",
+        explanation: "",
+        difficulty: "",
+        user_answer: "",
+        source_title: "Paper",
+        option_layout: "1col",
+        tags: [],
+      },
+    ],
+  });
+  render(<PracticeImport onClose={vi.fn()} onImported={vi.fn()} initialTarget="bank" />);
+  fireEvent.change(screen.getByLabelText(/Choose a question file/), {
+    target: { files: [new File(["q,a"], "questions.csv")] },
+  });
+  const layout = await screen.findByRole("button", { name: "Option layout" });
+  fireEvent.click(layout);
+  fireEvent.click(await screen.findByRole("button", { name: "Two per row" }));
+  // The preview itself now shows the options side by side.
+  const grid = screen.getByText("2").closest("div.grid");
+  expect(grid?.className).toContain("grid-cols-2");
+  // And the choice travels with the row that is imported.
+  fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
+  await waitFor(() => {
+    const rows = vi.mocked(api.commitPracticeImport).mock.calls[0]?.[1];
+    expect((rows?.[0] as { option_layout?: string }).option_layout).toBe("2col");
+  });
 });

@@ -25,6 +25,18 @@ export function foldedAnswer(value: string): string {
 }
 
 /**
+ * The option keys a choice answer names.
+ *
+ * A multiple-choice answer names several options — "A,C" — so it has to be
+ * split before it can be compared with a single option. A body with spaces
+ * ("Pacific Ocean") never splits into single letters, so it stays one answer.
+ */
+export function answerKeys(answer: string): string[] {
+  const parts = foldedAnswer(answer).split(/[,;，；\s]+/).filter(Boolean);
+  return parts.length > 1 && parts.every(part => /^[A-Z]$/.test(part)) ? parts : [];
+}
+
+/**
  * Choice records store either the option letter (Book / Deep Question) or
  * the option text (Immersive Reading). Match both so a review card can mark
  * the learner's pick and the reference answer.
@@ -39,8 +51,13 @@ export function optionIsAnswer(
   const label = foldedAnswer(key);
   const body = foldedAnswer(text);
   if (needle === label || needle === body) return true;
-  return Boolean(
+  if (
     body &&
-      (needle === `${label}. ${body}` || needle === `${label}) ${body}`),
-  );
+    (needle === `${label}. ${body}` || needle === `${label}) ${body}`)
+  ) {
+    return true;
+  }
+  // A multiple-choice answer marks every option it names.
+  const keys = answerKeys(answer);
+  return keys.length > 0 && keys.includes(label);
 }

@@ -344,3 +344,83 @@ def test_rename_onto_an_existing_name_is_a_conflict_not_a_crash(client):
 
 def test_renaming_a_missing_category_is_404(client):
     assert client.patch(f"{PREFIX}/categories/9999", json={"name": "Ghost"}).status_code == 404
+
+
+def _entry_id(client, question: str) -> int:
+    """The id of one seeded question, found by its text."""
+    items = client.get(f"{PREFIX}/entries").json()["items"]
+    return next(int(item["id"]) for item in items if item["question"] == question)
+
+
+def test_editing_a_question_keeps_it_the_same_question(client):
+    """A corrected stem is the same question, not a new one.
+
+    The learner fixes what the importer read wrong; the entry keeps its
+    identity, its place in the bank and its history.
+    """
+    _seed(client)
+    entry_id = _entry_id(client, "What is 50% of 8?")
+
+    response = client.patch(
+        f"{PREFIX}/entries/{entry_id}",
+        json={"question": "What is 50% of 9?", "correct_answer": "4.5"},
+    )
+    assert response.status_code == 200
+    stored = client.get(f"{PREFIX}/entries/{entry_id}").json()
+    assert stored["question"] == "What is 50% of 9?"
+    assert stored["correct_answer"] == "4.5"
+    assert stored["id"] == entry_id
+
+
+def test_editing_the_stem_releases_the_grade_it_no_longer_describes(client):
+    """An old grade that disagrees with the new text is released, not kept.
+
+    The verdict judged the answer the learner gave; a different question
+    needs a different answer to be judged.
+    """
+    _seed(client)
+    entry_id = _entry_id(client, "What is 50% of 8?")
+    assert client.get(f"{PREFIX}/entries/{entry_id}").json()["result"] == "incorrect"
+
+    client.patch(f"{PREFIX}/entries/{entry_id}", json={"question": "What is 50% of 9?"})
+    stored = client.get(f"{PREFIX}/entries/{entry_id}").json()
+    assert stored["result"] == "ungraded"
+    assert stored["is_correct"] is False
+    assert stored["ai_verdict"] is None
+
+
+def test_editing_only_the_layout_leaves_the_grade_alone(client):
+    _seed(client)
+    entry_id = _entry_id(client, "What is 50% of 8?")
+    client.patch(f"{PREFIX}/entries/{entry_id}", json={"option_layout": "4col"})
+    stored = client.get(f"{PREFIX}/entries/{entry_id}").json()
+    assert stored["option_layout"] == "4col"
+    assert stored["result"] == "incorrect"
+
+
+def test_editing_my_own_answer_grades_it_again(client):
+    """The learner changed their mind; the bank says so at once."""
+    _seed(client)
+    entry_id = _entry_id(client, "What is 50% of 8?")
+    client.patch(
+        f"{PREFIX}/entries/{entry_id}",
+        json={"options": {"A": "3", "B": "4"}, "correct_answer": "B"},
+    )
+    response = client.patch(f"{PREFIX}/entries/{entry_id}", json={"user_answer": "B"})
+    assert response.status_code == 200
+    stored = client.get(f"{PREFIX}/entries/{entry_id}").json()
+    assert stored["is_correct"] is True
+    assert stored["result"] == "correct"
+
+
+def test_editing_the_options_moves_the_answer_key_with_them(client):
+    _seed(client)
+    entry_id = _entry_id(client, "What is 50% of 8?")
+    client.patch(
+        f"{PREFIX}/entries/{entry_id}",
+        json={"options": {"A": "3", "B": "4"}, "correct_answer": "B"},
+    )
+    stored = client.get(f"{PREFIX}/entries/{entry_id}").json()
+    assert stored["options"] == {"A": "3", "B": "4"}
+    assert stored["correct_answer"] == "B"
+    assert stored["result"] == "ungraded"

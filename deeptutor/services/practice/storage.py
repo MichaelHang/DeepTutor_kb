@@ -9,7 +9,32 @@ import sqlite3
 import time
 import uuid
 
+from .importing import normalize_question
 from .scheduler import DAY, Rating, day_bounds, schedule
+
+
+def _prepare_edited_questions(rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Re-read the questions a learner edited in the preview.
+
+    The rows keep the identity the preview gave them, so a corrected stem
+    is still the same question — importing the same file twice must not
+    leave two copies behind. A row that no longer makes sense is reported
+    and left out; the rows around it still import.
+    """
+    prepared: list[dict] = []
+    errors: list[dict] = []
+    for index, row in enumerate(rows, 1):
+        try:
+            normalized = normalize_question(row)
+        except (ValueError, TypeError) as exc:
+            errors.append({"row": index, "message": str(exc)})
+            continue
+        identity = str(row.get("question_id") or "").strip()
+        if identity:
+            normalized["question_id"] = identity
+        prepared.append(normalized)
+    return prepared, errors
+
 
 # Legacy correct or manually mastered questions start with a three-day interval.
 # Once reviewed, the saved adaptive schedule is authoritative.
@@ -334,7 +359,7 @@ class PracticeStore:
             )
         return token
 
-    def commit_import(self, token: str) -> dict:
+    def commit_import(self, token: str, questions: list[dict] | None = None) -> dict:
         now = time.time()
         with self.connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
@@ -348,7 +373,17 @@ class PracticeStore:
             if now - staged["created_at"] > DAY:
                 raise ValueError("Import preview expired. Select the file again.")
             payload = json.loads(staged["payload_json"])
-            questions = payload if isinstance(payload, list) else payload["questions"]
+            if not questions:
+                # No edited rows: the preview is committed as it was read. An
+                # empty list means the client had no questions to send, not
+                # that the learner wants none of them imported.
+                questions = payload if isinstance(payload, list) else payload["questions"]
+                edit_errors: list[dict] = []
+            else:
+                # The learner edited the preview. Re-read their rows, keeping
+                # the identity the preview gave them: a corrected stem is the
+                # same question, not a new one.
+                questions, edit_errors = _prepare_edited_questions(questions)
             # All practice-file imports share one durable origin namespace.
             # ``question_id`` is a content hash, so re-importing the same
             # question remains idempotent without tying ownership to an
@@ -356,12 +391,18 @@ class PracticeStore:
             origin_ref = "practice-import"
             created, skipped = 0, 0
             for question in questions:
+                # Where the question came from — a paper, a workbook. It is
+                # not a material: an imported question has no place inside
+                # the reading library, and borrowing ``material_id`` for it
+                # made every imported file show up as a phantom textbook in
+                # the review filters.
+                source_title = str(question.get("source_title") or staged["filename"] or "")
                 cursor = conn.execute(
                     """
                     INSERT OR IGNORE INTO notebook_entries(
                         session_id, origin_type, origin_ref, question_id, question, question_type,
                         options_json, correct_answer, explanation, difficulty, user_answer, source,
-                        result, assessment_type, created_at, updated_at, material_title, material_id)
+                        result, assessment_type, created_at, updated_at, source_title, option_layout)
                     VALUES(NULL, 'external_import', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'import', ?, 'quiz', ?, ?, ?, ?)
                 """,
                     (
@@ -377,8 +418,8 @@ class PracticeStore:
                         "incorrect" if staged["target"] == "mistakes" else "ungraded",
                         now,
                         now,
-                        staged["filename"],
-                        "import:" + token,
+                        source_title,
+                        question.get("option_layout") or "1col",
                     ),
                 )
                 created += cursor.rowcount
@@ -410,6 +451,8 @@ class PracticeStore:
                         (entry_id, tag),
                     )
             result = {"created": created, "duplicates": skipped, "total": created + skipped}
+            if edit_errors:
+                result["errors"] = edit_errors
             conn.execute(
                 "UPDATE practice_imports SET result_json=?, payload_json='[]' WHERE token=?",
                 (json.dumps(result), token),

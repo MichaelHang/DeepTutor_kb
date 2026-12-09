@@ -52,3 +52,22 @@ test("option matching ignores extra whitespace and letter prefixes", () => {
   );
   assert.equal(optionIsAnswer("A", "Shade pavement", ""), false);
 });
+
+test("option matching accepts every option a multiple-choice answer names", () => {
+  // A multi-choice answer is a list: "A,C". Marking one option means the
+  // answer is visible; marking none means the learner cannot see it at all.
+  assert.equal(optionIsAnswer("A", "Pacific", "A,C"), true);
+  assert.equal(optionIsAnswer("C", "Arctic", "A,C"), true);
+  assert.equal(optionIsAnswer("B", "Atlantic", "A,C"), false);
+  assert.equal(optionIsAnswer("D", "Baltic", "A,C"), false);
+  // The separators do not matter.
+  assert.equal(optionIsAnswer("A", "Pacific", "A, C"), true);
+  assert.equal(optionIsAnswer("C", "Arctic", "A;C"), true);
+  assert.equal(optionIsAnswer("A", "Pacific", "A C"), true);
+});
+
+test("option matching keeps an answer that is a body, not a list", () => {
+  // "Pacific Ocean" splits into two words, never into single letters.
+  assert.equal(optionIsAnswer("B", "Pacific Ocean", "Pacific Ocean"), true);
+  assert.equal(optionIsAnswer("A", "Arctic Ocean", "Pacific Ocean"), false);
+});

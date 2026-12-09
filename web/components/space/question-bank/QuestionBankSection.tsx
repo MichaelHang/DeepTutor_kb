@@ -206,6 +206,8 @@ export default function QuestionBankSection({
                 onFile={categoryId => bank.fileEntries([entry.id], categoryId)}
                 onUnfile={categoryId => bank.unfileEntries([entry.id], categoryId)}
                 onCreateAndFile={name => bank.fileIntoNewCategory([entry.id], name)}
+                onSetOptionLayout={layout => bank.setOptionLayout(entry, layout)}
+                onEdit={draft => bank.editEntry(entry, draft)}
               />
             ))}
           </ul>

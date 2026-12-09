@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import io
 import json
 import sqlite3
+import zipfile
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -221,16 +222,131 @@ def test_import_preview_commit_retries_dedup_tags_and_no_source_overwrite(bank):
     assert repo.overview("UTC")["mistakes"] == 1
 
 
-def test_invalid_row_blocks_entire_import_and_reports_line(bank):
+def test_invalid_row_is_skipped_and_the_rest_still_import(bank):
     _, repo, client = bank
     result = client.post(
         "/practice/import/preview",
         files={"file": ("file.csv", b"question,answer\ngood,yes\nbad,\n")},
     ).json()
-    assert result["token"] is None
+    assert result["token"]
     assert result["errors"][0]["row"] == 3
     assert result["valid"] == 1
-    assert repo.overview("UTC")["total"] == 0
+    assert result["total"] == 2
+    commit = client.post("/practice/import/commit", json={"token": result["token"]}).json()
+    assert commit == {"created": 1, "duplicates": 0, "total": 1}
+    assert repo.overview("UTC")["total"] == 1
+
+
+def test_markdown_paper_imports_with_its_source_and_options(bank):
+    _, repo, client = bank
+    paper = (
+        "[来源]\n2024全国卷Ⅰ\n\n"
+        "[题型]\n选择题\n\n"
+        "[题目]\n2+2=?\n\n"
+        "[选项]\nA. 3\nB. 4\n\n"
+        "[答案]\nB\n\n"
+        "[解析]\n两数相加\n\n"
+        "[标签]\n数学; 重点\n"
+    )
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("paper.md", paper.encode("utf-8"), "text/markdown")},
+    ).json()
+    assert result["valid"] == 1
+    assert result["errors"] == []
+    commit = client.post("/practice/import/commit", json={"token": result["token"]}).json()
+    assert commit["created"] == 1
+    item = client.get("/bank/entries").json()["items"][0]
+    assert item["source_title"] == "2024全国卷Ⅰ"
+    assert item["question"] == "2+2=?"
+    assert item["question_type"] == "single_choice"
+    assert item["options"] == {"A": "3", "B": "4"}
+    assert item["correct_answer"] == "B"
+    assert item["material_id"] == ""
+
+
+def test_zip_paper_stores_its_pictures_and_rewrites_the_references(bank, tmp_path, monkeypatch):
+    from deeptutor.services.storage import LocalDiskAttachmentStore
+
+    monkeypatch.setattr(
+        "deeptutor.services.storage.get_attachment_store",
+        lambda: LocalDiskAttachmentStore(tmp_path / "attachments"),
+    )
+    _, repo, client = bank
+    picture = (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
+        b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+    paper = "[来源]\n2024全国卷Ⅱ\n\n[题目]\n看图作答\n\n![图形](images/figure.png)\n\n[答案]\n42\n"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("paper.md", paper)
+        bundle.writestr("images/figure.png", picture)
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("paper.zip", archive.getvalue(), "application/zip")},
+    ).json()
+    assert result["valid"] == 1
+    assert result["errors"] == []
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    item = client.get("/bank/entries").json()["items"][0]
+    assert item["source_title"] == "2024全国卷Ⅱ"
+    # The picture is kept in the attachment store and the text points at it.
+    assert "/files/attachments/" in item["question"]
+    assert "images/figure.png" not in item["question"]
+    stored = list((tmp_path / "attachments").rglob("*.png"))
+    assert len(stored) == 1
+
+
+def test_import_reads_the_option_layout_of_each_question(bank):
+    """A paper says how its options should sit on screen.
+
+    A workbook column and a Markdown tag both name it; a question without one
+    keeps the default of one option per row.
+    """
+    _, repo, client = bank
+    sheet = "题目,答案,选项排版\n2+2=?,4,每行四个\n3+3=?,6,\n".encode()
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", sheet, "text/csv")},
+    ).json()
+    assert result["valid"] == 2
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    items = client.get("/bank/entries").json()["items"]
+    layouts = {item["question"]: item["option_layout"] for item in items}
+    assert layouts["2+2=?"] == "4col"
+    assert layouts["3+3=?"] == "1col"
+
+    paper = "[题目]\n看图\n\n[答案]\n42\n\n[排版]\n2col\n"
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("paper.md", paper.encode("utf-8"), "text/markdown")},
+    ).json()
+    assert result["valid"] == 1
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    marked = client.get("/bank/entries").json()["items"]
+    assert any(item["option_layout"] == "2col" for item in marked)
+
+
+def test_the_option_layout_of_a_question_can_be_changed(bank):
+    _, repo, client = bank
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", b"question,answer\nq,yes\n", "text/csv")},
+    ).json()
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    entry = client.get("/bank/entries").json()["items"][0]
+    assert entry["option_layout"] == "1col"
+
+    response = client.patch(f"/bank/entries/{entry['id']}", json={"option_layout": "2col"})
+    assert response.status_code == 200
+    assert client.get(f"/bank/entries/{entry['id']}").json()["option_layout"] == "2col"
+    # An unknown layout is refused rather than stored.
+    assert (
+        client.patch(f"/bank/entries/{entry['id']}", json={"option_layout": "8col"}).status_code
+        == 422
+    )
 
 
 def test_template_round_trips_and_formulas_are_rejected(bank):
@@ -255,6 +371,46 @@ def test_multi_select_text_and_json_validation():
     assert preview(json.dumps([row]).encode(), "q.json")["questions"][0]["question"] == "Primes?"
     with pytest.raises(ValueError, match="500"):
         preview(json.dumps([row] * 501).encode(), "many.json")
+
+
+def test_every_sheet_of_a_workbook_is_read(bank):
+    store, repo, client = bank
+    book = Workbook()
+    book.active.title = "选择"
+    book.active.append(["题目", "答案"])
+    book.active.append(["2+2=?", "4"])
+    sheet = book.create_sheet("填空")
+    sheet.append(["题目", "答案"])
+    sheet.append(["中国的首都是？", "北京"])
+    answers = book.create_sheet("答案")
+    answers.append(["题号", "答案"])
+    answers.append(["1", "4"])
+    output = io.BytesIO()
+    book.save(output)
+    book.close()
+
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("paper.xlsx", output.getvalue())},
+    ).json()
+    assert result["valid"] == 2
+    assert result["errors"] == []
+    # The answer sheet holds no question column, so it is left out rather
+    # than reported as a broken row.
+    assert result["skipped_sheets"] == ["答案"]
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    listing = asyncio.run(store.list_notebook_entries())
+    assert {item["question"] for item in listing["items"]} == {"2+2=?", "中国的首都是？"}
+
+
+def test_a_source_column_names_the_paper(bank):
+    store, repo, client = bank
+    data = "题目,答案,来源\n2+2=?,4,高一上期中\n".encode()
+    result = client.post("/practice/import/preview", files={"file": ("questions.csv", data)}).json()
+    assert result["valid"] == 1
+    client.post("/practice/import/commit", json={"token": result["token"]})
+    listing = asyncio.run(store.list_notebook_entries())
+    assert listing["items"][0]["source_title"] == "高一上期中"
 
 
 def test_additive_migration_is_idempotent(bank):
@@ -352,11 +508,23 @@ def test_imports_keep_file_provenance_without_creating_sessions(bank):
     assert item["session_id"] == ""
     assert item["origin_type"] == "external_import"
     assert item["origin_ref"] == "practice-import"
-    assert item["material_id"].startswith("import:")
+    # An imported question is not a textbook: it must not take a place in the
+    # material filters.
+    assert item["material_id"] == ""
+    assert item["material_title"] == ""
+    assert item["source_title"] == "lesson.csv"
     assert repo.overview("UTC")["mistakes"] == 1
     assert asyncio.run(store.list_sessions()) == []
     assert client.get("/bank/entries").json()["total"] == 1
     assert client.get("/practice/summary").json()["mistakes"] == 1
+
+
+def test_imported_file_is_not_a_material_in_the_review_filters(bank):
+    store, repo, client = bank
+    question = normalize_question({"question": "Q", "answer": "A"})
+    repo.commit_import(repo.stage_import("lesson.csv", "bank", [question]))
+    materials = client.get("/bank/materials").json()
+    assert [item["material_id"] for item in materials] == []
 
 
 def test_analytics_separates_creation_first_mistake_and_repeat_reviews(bank):
@@ -670,3 +838,118 @@ def test_entry_patch_derives_correctness_from_the_result(bank):
     client.patch(f"/bank/entries/{entry['id']}", json={"result": "correct"})
     stored = client.get(f"/bank/entries/{entry['id']}").json()
     assert (stored["is_correct"], stored["result"], stored["resolved"]) == (True, "correct", True)
+
+
+def test_the_preview_carries_every_question_so_one_can_be_corrected(bank):
+    """The preview is a place to fix things, not just to look.
+
+    Every question the file held comes back, so the learner can correct one
+    before it lands.
+    """
+    _, repo, client = bank
+    data = "题目,答案\n2+2=?,4\n3+3=?,6\n".encode()
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", data, "text/csv")},
+    ).json()
+    assert len(result["questions"]) == 2
+    assert {q["question"] for q in result["questions"]} == {"2+2=?", "3+3=?"}
+    assert all(q["question_id"] for q in result["questions"])
+
+
+def test_an_edited_question_lands_as_it_was_edited(bank):
+    """What the learner corrected in the preview is what lands.
+
+    The row keeps the identity the preview gave it, so a corrected stem
+    does not become a second copy of the question.
+    """
+    _, repo, client = bank
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", b"question,answer\n2+2=?,4\n", "text/csv")},
+    ).json()
+    original = result["questions"][0]
+
+    edited = {
+        **original,
+        "question": "2 + 2 = ?",
+        "correct_answer": "4",
+        "option_layout": "4col",
+    }
+    commit = client.post(
+        "/practice/import/commit",
+        json={"token": result["token"], "questions": [edited]},
+    ).json()
+    assert commit["created"] == 1
+
+    items = client.get("/bank/entries").json()["items"]
+    assert len(items) == 1
+    assert items[0]["question"] == "2 + 2 = ?"
+    assert items[0]["option_layout"] == "4col"
+    # The identity the preview gave it is the identity it keeps.
+    assert items[0]["question_id"] == original["question_id"]
+
+
+def test_an_edited_row_keeps_the_paper_it_came_from(bank):
+    """Correcting a question must not lose where it came from."""
+    _, repo, client = bank
+    result = client.post(
+        "/practice/import/preview",
+        files={
+            "file": (
+                "file.csv",
+                "题目,答案,来源\n2+2=?,4,2024全国卷Ⅰ\n".encode(),
+                "text/csv",
+            )
+        },
+    ).json()
+    original = result["questions"][0]
+    assert original["source_title"] == "2024全国卷Ⅰ"
+
+    commit = client.post(
+        "/practice/import/commit",
+        json={
+            "token": result["token"],
+            "questions": [{**original, "question": "2 + 2 = ?"}],
+        },
+    ).json()
+    assert commit["created"] == 1
+    items = client.get("/bank/entries").json()["items"]
+    assert items[0]["source_title"] == "2024全国卷Ⅰ"
+
+
+def test_an_empty_edit_list_imports_the_preview_as_it_was_read(bank):
+    """A client with nothing to correct must not import nothing."""
+    _, repo, client = bank
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", b"question,answer\n2+2=?,4\n", "text/csv")},
+    ).json()
+
+    commit = client.post(
+        "/practice/import/commit",
+        json={"token": result["token"], "questions": []},
+    ).json()
+    assert commit["created"] == 1
+    assert client.get("/bank/entries").json()["total"] == 1
+
+
+def test_an_edited_row_that_no_longer_makes_sense_is_reported_and_left_out(bank):
+    """A broken edit must not cost the learner the whole import."""
+    _, repo, client = bank
+    result = client.post(
+        "/practice/import/preview",
+        files={"file": ("file.csv", b"question,answer\n2+2=?,4\n", "text/csv")},
+    ).json()
+    original = result["questions"][0]
+
+    commit = client.post(
+        "/practice/import/commit",
+        json={
+            "token": result["token"],
+            "questions": [{**original, "correct_answer": ""}],
+        },
+    ).json()
+    assert commit["created"] == 0
+    assert commit["errors"][0]["row"] == 1
+    assert client.get("/bank/entries").json()["total"] == 0

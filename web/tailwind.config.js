@@ -23,6 +23,9 @@ module.exports = {
     './shared/**/*.{js,ts,jsx,tsx,mdx}',
     './app/**/*.{js,ts,jsx,tsx,mdx}',
     './lib/reading-age-presentation.ts',
+    // The option-layout column names live here, and a class name Tailwind
+    // never scans for never reaches the stylesheet.
+    './lib/practice-content.ts',
   ],
   theme: {
     extend: {

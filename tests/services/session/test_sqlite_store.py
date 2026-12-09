@@ -406,6 +406,39 @@ def test_notebook_navigation_names_each_entrys_session(store: SQLiteSessionStore
     assert not any("correct_answer" in row or "user_answer" in row for row in rows.values())
 
 
+def test_notebook_navigation_leaves_pictures_out_of_the_row(store: SQLiteSessionStore) -> None:
+    """A navigation row is a label, not a layout.
+
+    A question that carries a picture keeps its words; the Markdown source of
+    the picture belongs to the question card, not to the sidebar list.
+    """
+    asyncio.run(
+        store.upsert_notebook_entries(
+            None,
+            [
+                {
+                    "origin_type": "external_import",
+                    "origin_ref": "import-a",
+                    "question_id": "p1",
+                    "question": "看图作答\n\n![图形](/files/attachments/a/b/figure.png?dt_workspace=x)",
+                    "question_type": "choice",
+                    "correct_answer": "B",
+                },
+                {
+                    "origin_type": "external_import",
+                    "origin_ref": "import-a",
+                    "question_id": "p2",
+                    "question": "![图](pic.png)",
+                    "question_type": "choice",
+                    "correct_answer": "B",
+                },
+            ],
+        )
+    )
+    rows = {row["id"]: row["question"] for row in asyncio.run(store.list_notebook_navigation())}
+    assert sorted(rows.values()) == ["图", "看图作答"]
+
+
 def test_list_notebook_entries_intersects_session_filters(
     store: SQLiteSessionStore,
 ) -> None:
@@ -804,6 +837,62 @@ def test_update_followup_session_id(store: SQLiteSessionStore) -> None:
     asyncio.run(store.update_notebook_entry(eid, {"followup_session_id": "sess_fu"}))
     entry = asyncio.run(store.get_notebook_entry(eid))
     assert entry["followup_session_id"] == "sess_fu"
+
+
+def test_option_layout_defaults_to_one_per_row_and_can_be_changed(
+    store: SQLiteSessionStore,
+) -> None:
+    """A question carries its own option layout.
+
+    One per row is the default; a learner who wants the short answers in a
+    row says so, and an unknown layout is refused rather than stored.
+    """
+    session = asyncio.run(store.create_session())
+    asyncio.run(store.upsert_notebook_entries(session["id"], _make_items(("q1", "Q?", False))))
+    eid = asyncio.run(store.list_notebook_entries())["items"][0]["id"]
+    assert asyncio.run(store.get_notebook_entry(eid))["option_layout"] == "1col"
+
+    assert asyncio.run(store.update_notebook_entry(eid, {"option_layout": "4col"})) is True
+    assert asyncio.run(store.get_notebook_entry(eid))["option_layout"] == "4col"
+    assert asyncio.run(store.list_notebook_entries())["items"][0]["option_layout"] == "4col"
+
+    with pytest.raises(ValueError, match="Unsupported option layout"):
+        asyncio.run(store.update_notebook_entry(eid, {"option_layout": "8col"}))
+
+
+def test_a_copied_question_keeps_its_option_layout(store: SQLiteSessionStore) -> None:
+    """Copying a question must not reset how its options are laid out.
+
+    A paper assembled from bank questions carries each question's own
+    layout; the copy path is the one that would otherwise drop it.
+    """
+    session = asyncio.run(store.create_session())
+    item = _make_items(("q1", "Q?", False))[0]
+    item["option_layout"] = "4col"
+    asyncio.run(store.upsert_notebook_entries(session["id"], [item]))
+    eid = asyncio.run(store.list_notebook_entries())["items"][0]["id"]
+
+    copy = dict(item)
+    copy["question_id"] = "q2"
+    asyncio.run(store.upsert_notebook_entries(session["id"], [copy]))
+    copied = {
+        entry["question_id"]: entry["option_layout"]
+        for entry in asyncio.run(store.list_notebook_entries())["items"]
+    }
+    assert copied == {"q1": "4col", "q2": "4col"}
+
+    # A write that says nothing about the layout leaves it alone.
+    plain = dict(item)
+    plain.pop("option_layout")
+    asyncio.run(store.upsert_notebook_entries(session["id"], [plain]))
+    assert asyncio.run(store.find_notebook_entry(session["id"], "q1"))["option_layout"] == "4col"
+
+    # A question that never had one keeps the default.
+    fresh = dict(item)
+    fresh["question_id"] = "q3"
+    fresh.pop("option_layout")
+    asyncio.run(store.upsert_notebook_entries(session["id"], [fresh]))
+    assert asyncio.run(store.find_notebook_entry(session["id"], "q3"))["option_layout"] == "1col"
 
 
 def test_find_notebook_entry(store: SQLiteSessionStore) -> None:

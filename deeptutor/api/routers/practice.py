@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import csv
 import io
+from pathlib import PurePosixPath
 import time
-from typing import Literal
+from typing import Any, Literal
 import zipfile
 
 from defusedxml.ElementTree import ParseError
@@ -15,6 +16,10 @@ from pydantic import BaseModel, Field
 
 from deeptutor.services.practice.answers import check_answer
 from deeptutor.services.practice.importing import MAX_BYTES, preview
+from deeptutor.services.practice.markdown_import import (
+    MAX_DOCUMENT_BYTES,
+    preview_document,
+)
 from deeptutor.services.practice.scheduler import Rating, day_bounds
 from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
 from deeptutor.services.session import get_sqlite_session_store
@@ -80,6 +85,10 @@ class ReviewRequest(AnswerRequest):
 
 class CommitRequest(BaseModel):
     token: str = Field(min_length=32, max_length=32, pattern=r"^[a-f0-9]+$")
+    # The questions as the learner edited them in the preview. Each keeps the
+    # identity the preview gave it, so a corrected stem is still the same
+    # question. Absent, the preview is committed as it was read.
+    questions: list[dict[str, Any]] | None = None
 
 
 def _validate_timezone(timezone: str) -> tuple[float, float]:
@@ -252,18 +261,30 @@ async def import_preview(
     file: UploadFile = File(...),
     target: Literal["bank", "mistakes"] = Form("bank"),
 ):
+    filename = file.filename or ""
+    suffix = PurePosixPath(filename).suffix.lower()
     try:
-        data = await file.read(MAX_BYTES + 1)
-        parsed = await asyncio.to_thread(preview, data, file.filename or "")
+        # A paper arrives with its pictures, so it may be larger than a
+        # spreadsheet of questions.
+        limit = MAX_DOCUMENT_BYTES if suffix in {".md", ".markdown", ".zip"} else MAX_BYTES
+        data = await file.read(limit + 1)
+        if len(data) > limit:
+            raise ValueError(f"Choose a non-empty file up to {limit // (1024 * 1024)} MB")
+        if suffix in {".md", ".markdown", ".zip"}:
+            parsed = await preview_document(data, filename)
+        else:
+            parsed = await asyncio.to_thread(preview, data, filename)
     except (ValueError, UnicodeError, OSError, zipfile.BadZipFile, KeyError, ParseError) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
         await file.close()
     token = None
-    if not parsed["errors"]:
+    # A row that does not fit is reported and left out; the rows around it
+    # still import. Only a file with nothing usable in it is refused.
+    if parsed["questions"]:
         token = await asyncio.to_thread(
             PracticeStore(get_sqlite_session_store().db_path).stage_import,
-            file.filename or "",
+            filename,
             target,
             parsed["questions"],
         )
@@ -272,7 +293,10 @@ async def import_preview(
         "total": len(parsed["questions"]) + len(parsed["errors"]),
         "valid": len(parsed["questions"]),
         "errors": parsed["errors"],
+        "skipped_sheets": parsed.get("skipped_sheets", []),
         "samples": parsed["questions"][:5],
+        # Every question, so the learner can correct one before it lands.
+        "questions": parsed["questions"],
     }
 
 
@@ -280,7 +304,9 @@ async def import_preview(
 async def import_commit(payload: CommitRequest):
     try:
         return await asyncio.to_thread(
-            PracticeStore(get_sqlite_session_store().db_path).commit_import, payload.token
+            PracticeStore(get_sqlite_session_store().db_path).commit_import,
+            payload.token,
+            payload.questions,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc

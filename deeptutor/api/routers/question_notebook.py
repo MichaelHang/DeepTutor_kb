@@ -20,6 +20,7 @@ from deeptutor.core.assessment import (
     QuestionOriginType,
     VerdictResult,
 )
+from deeptutor.services.practice.answers import check_answer
 from deeptutor.services.session import get_sqlite_session_store
 from deeptutor.services.storage import get_attachment_store
 
@@ -74,6 +75,8 @@ class NotebookEntryItem(BaseModel):
     material_title: str = ""
     section_id: str = ""
     section_title: str = ""
+    source_title: str = ""
+    option_layout: str = "1col"
     score_trend: ScoreTrend = "new"
     assessment_type: str = ""
     result: AssessmentResult | str = ""
@@ -111,6 +114,19 @@ class EntryUpdateRequest(BaseModel):
     is_correct: bool | None = None
     result: VerdictResult | None = None
     resolved: bool | None = None
+    # How the options sit on screen: one per row, two to a row, four to a row.
+    option_layout: Literal["1col", "2col", "4col"] | None = None
+    # The question itself — what a learner corrects when the import read it
+    # wrong, or when the paper was scanned badly.
+    question: str | None = None
+    question_type: str | None = None
+    options: dict[str, str] | None = None
+    correct_answer: str | None = None
+    explanation: str | None = None
+    difficulty: str | None = None
+    source_title: str | None = None
+    # What the learner answered. Changing it grades the answer again.
+    user_answer: str | None = None
 
     @field_validator("ai_verdict")
     @classmethod
@@ -468,13 +484,53 @@ async def update_entry(entry_id: int, payload: EntryUpdateRequest):
                 status_code=422, detail="ai_verdict must not contain NaN or Infinity"
             ) from None
     store = get_sqlite_session_store()
-    updates = payload.model_dump(exclude_none=True)
+    updates = payload.model_dump(exclude_unset=True)
+    # Only a field the learner set to nothing on purpose clears a column;
+    # every other unset field simply was not part of this edit.
+    for field in [name for name, value in updates.items() if value is None]:
+        if field not in {"ai_verdict", "ai_judgment"}:
+            updates.pop(field)
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
+    entry = await store.get_notebook_entry(entry_id)
+    if entry is None:
+        raise HTTPException(status_code=404, detail="Entry not found")
+    _apply_verdict_rules(entry, updates)
     updated = await store.update_notebook_entry(entry_id, updates)
     if not updated:
         raise HTTPException(status_code=404, detail="Entry not found")
     return {"updated": True, "id": entry_id}
+
+
+# A question's own text decides what an earlier answer means. Change the stem,
+# the options or the answer key and the old grade no longer describes the
+# question, so it is released rather than left to disagree with the text.
+_VERDICT_BEARING_FIELDS = frozenset({"question", "options", "correct_answer"})
+
+
+def _apply_verdict_rules(entry: dict[str, Any], updates: dict[str, Any]) -> None:
+    """Keep the recorded grade in step with the question it belongs to."""
+    if _VERDICT_BEARING_FIELDS & updates.keys():
+        updates["result"] = "ungraded"
+        updates["is_correct"] = False
+        # A verdict judged the old answer; it says nothing about the new one.
+        updates["ai_verdict"] = None
+        updates["ai_judgment"] = None
+    if "user_answer" not in updates:
+        return
+    # The learner changed their own answer: grade it again, against the
+    # question as it now stands.
+    merged = {
+        **entry,
+        **{key: value for key, value in updates.items() if key in _VERDICT_BEARING_FIELDS},
+    }
+    grade = check_answer(merged, str(updates["user_answer"]))
+    if grade is None:
+        updates["result"] = "ungraded"
+        updates["is_correct"] = False
+    else:
+        updates["is_correct"] = grade
+        updates["result"] = "correct" if grade else "incorrect"
 
 
 @router.delete("/entries/{entry_id}")

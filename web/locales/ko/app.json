@@ -793,5 +793,22 @@
   "PaddleOCR AI Studio": "PaddleOCR AI Studio",
   "AI Studio access token": "AI Studio 액세스 토큰",
   "Send PDFs and images to PaddleOCR AI Studio for layout-aware Markdown extraction.": "PDF와 이미지를 PaddleOCR AI Studio로 보내 페이지 레이아웃을 반영한 Markdown을 추출합니다.",
-  "Configure in Settings": "설정에서 구성"
+  "Configure in Settings": "설정에서 구성",
+  "Sheet {{name}}": "시트 {{name}}",
+  "Import XLSX, CSV, TSV, JSON, Markdown or ZIP. Up to 500 questions. 5 MB for spreadsheets, 25 MB for Markdown and ZIP. XLSX uses the active sheet. Chinese and English column names are supported.": "XLSX, CSV, TSV, JSON, Markdown 또는 ZIP을 가져올 수 있습니다. 최대 500문제까지. 스프레드시트는 5 MB, Markdown와 ZIP은 25 MB까지입니다. XLSX는 활성 시트를 사용합니다. 중국어와 영어 열 이름을 지원합니다.",
+  "Markdown papers use tagged blocks such as [题目], [选项] and [答案]. A ZIP may bundle the Markdown file and its images.": "Markdown 시험지는 [题目], [选项], [答案] 같은 태그 블록으로 작성합니다. ZIP에는 Markdown 파일과 이미지를 함께 담을 수 있습니다.",
+  "Option layout": "선택지 배치",
+  "One per row": "한 줄에 하나",
+  "Two per row": "한 줄에 둘",
+  "Four per row": "한 줄에 넷",
+  "Edit question": "문제 편집",
+  "Question type": "문제 유형",
+  "Options": "선택지",
+  "Add option": "선택지 추가",
+  "Remove option": "선택지 제거",
+  "Question and answer are required.": "문제와 정답은 필수입니다.",
+  "Choice questions need at least two options.": "선택 문제에는 최소 두 개의 선택지가 필요합니다.",
+  "The answer must name existing option keys (multi-choice: A,C)": "정답에는 존재하는 선택지 문자를 입력해야 합니다(복수 정답: A,C).",
+  "Supported formats: {{formats}}": "지원 형식: {{formats}}",
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "지원되지 않는 파일 형식: {{type}}. 지원 형식: {{formats}}"
 }
