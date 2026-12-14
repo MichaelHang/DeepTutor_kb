@@ -490,7 +490,7 @@ export function MinerUEngineSettings() {
                   <button
                     type="button"
                     onClick={cancelDownload}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-opacity hover:opacity-80"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium text-[var(--foreground)] transition-opacity hover:opacity-80"
                   >
                     {t("Cancel")}
                   </button>
@@ -499,7 +499,7 @@ export function MinerUEngineSettings() {
                     type="button"
                     onClick={startDownload}
                     disabled={startingDownload}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-[12px] font-medium text-[var(--background)] transition-opacity hover:opacity-80 disabled:opacity-40"
+                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-[12px] font-medium text-[var(--background)] transition-opacity hover:opacity-80 disabled:opacity-40"
                   >
                     {startingDownload && (
                       <Loader2 className="h-3 w-3 animate-spin" />

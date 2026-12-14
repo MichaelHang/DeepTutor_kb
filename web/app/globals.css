@@ -383,6 +383,15 @@
     background-size: 14px 14px;
     padding-right: 2.15rem;
   }
+
+  /* A settings control fills the cell it sits in. This lives in the
+     components layer on purpose: as a Tailwind utility (`w-full`) it was
+     emitted after every other width, so a later `w-28` / `w-[320px]` on the
+     same element silently lost — the control stayed full width and squeezed
+     whatever sat beside it. A component rule yields to any width utility. */
+  .dt-field-width {
+    width: 100%;
+  }
 }
 
 @layer utilities {

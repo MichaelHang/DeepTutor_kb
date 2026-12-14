@@ -42,7 +42,10 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
     <article aria-label={label} className="group min-w-0 border-b border-[var(--border)] py-4 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Icon size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
-        <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{label}</h3>
+        {/* The actions on the right are wide and sit on the row even while they
+            are invisible, so the name needs a floor of its own — without one it
+            collapsed to a single character per line. */}
+        <h3 className="min-w-[7rem] flex-1 break-words text-[14px] font-medium">{label}</h3>
         {row.archived && <span className="text-xs text-[var(--muted-foreground)]">{t('Archived')}</span>}
         <div className="flex max-w-full flex-wrap items-center gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           {row.kind !== 'system' && !row.archived && row.status === 'ready' && !busy && (
