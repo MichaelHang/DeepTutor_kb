@@ -21,7 +21,11 @@ from typing import Any, Iterable
 from deeptutor.services.workspace.models import WorkspaceError
 
 #: A mount name becomes a path prefix, so it stays a plain, short segment.
-MOUNT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+#: Letters and digits of any script are allowed — a Chinese folder keeps its
+#: own name, because that is the name the owner and the model both read. What
+#: stays forbidden is anything that could leave the segment or be mistaken for
+#: one: a slash, a space, a leading dot or dash, an emoji.
+MOUNT_NAME_RE = re.compile(r"^[^\W_.-][\w.-]{0,63}$")
 
 #: One workspace may not mount an unbounded number of folders.
 MAX_MOUNTS = 16

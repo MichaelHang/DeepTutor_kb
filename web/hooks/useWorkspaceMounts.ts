@@ -15,17 +15,19 @@ export interface WorkspaceMountDraft {
 
 /**
  * A mount name is a path segment the agent reads, so it is built from the
- * folder's own name and kept short: letters, digits, dots, dashes and
- * underscores, starting with a letter or a digit.
+ * folder's own name: letters and digits of any script, dots, dashes and
+ * underscores. A Chinese folder keeps its own name — the model reads it as
+ * well as the owner does — and only what cannot be a path segment at all
+ * (a slash, a space, an emoji) is folded into a dash.
  */
 export function mountNameFromFolder(name: string): string {
   const slug = name
     .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9._-]+/g, "-")
-    .replace(/^[^a-z0-9]+/, "")
-    .replace(/[^a-z0-9]+$/, "")
-    .slice(0, 64);
+    .replace(/[^\p{L}\p{N}._-]+/gu, "-")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
+    .replace(/[^\p{L}\p{N}]+$/u, "")
+    .slice(0, 64)
+    .replace(/[^\p{L}\p{N}]+$/u, "");
   return slug || "folder";
 }
 

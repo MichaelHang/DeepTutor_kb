@@ -63,6 +63,20 @@ def test_mount_definitions_are_validated(materials: Path) -> None:
         )
 
 
+def test_a_mount_may_keep_the_name_of_its_folder_in_any_script(materials: Path) -> None:
+    """A Chinese folder keeps its own name — the model reads it as the owner does."""
+    mounted = parse_mounts([{"name": "阿尔法开发板资料", "path": str(materials)}])
+    assert mounted[0].name == "阿尔法开发板资料"
+    assert (
+        mounted[0].logical_path(materials / "geo" / "notes.md") == "阿尔法开发板资料/geo/notes.md"
+    )
+
+    # A name still has to be one path segment.
+    for unusable in ["has space", "a/b", "../escape", ".hidden", "🎉"]:
+        with pytest.raises(WorkspaceError):
+            parse_mounts([{"name": unusable, "path": str(materials)}])
+
+
 def test_a_missing_folder_is_skipped_rather_than_failing_the_list(materials: Path) -> None:
     assert (
         parse_mounts([{"name": "gone", "path": str(materials / "nope")}], skip_unavailable=True)

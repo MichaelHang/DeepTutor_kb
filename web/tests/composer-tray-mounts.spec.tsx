@@ -92,7 +92,9 @@ it("mounts a folder the user picks on the server", async () => {
   })
   await waitFor(() =>
     expect(onChange).toHaveBeenCalledWith([
-      { name: "course-materials", path: "/data/materials" },
+      // The mount is named after the folder itself; only what cannot be a
+      // path segment (the space) is folded.
+      { name: "Course-Materials", path: "/data/materials" },
     ]),
   )
 })
