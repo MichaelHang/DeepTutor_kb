@@ -27,7 +27,7 @@ def checkpoint_root() -> Path:
     return get_path_service().get_parse_cache_root() / ".mineru-segments"
 
 
-def job_directory(source: Path, config: MinerUConfig) -> Path:
+def job_directory(source: Path, config: MinerUConfig, extra: dict | None = None) -> Path:
     digest = hashlib.sha256()
     with source.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -44,6 +44,11 @@ def job_directory(source: Path, config: MinerUConfig) -> Path:
         "ocr": config.is_ocr,
         "pages_per_part": config.max_pages_per_part,
     }
+    if extra:
+        # A backend that does not go through the cloud API (the local CLI) has
+        # its own knobs; they take part in the identity so a checkpoint is
+        # never reused across a different backend, method or device.
+        identity.update(extra)
     key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     return checkpoint_root() / key
 

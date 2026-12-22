@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "Çoktan seçmeli sorularda en az iki seçenek olmalıdır.",
   "The answer must name existing option keys (multi-choice: A,C)": "Yanıt mevcut seçenek harflerini içermelidir (çoklu seçim: A,C).",
   "Supported formats: {{formats}}": "Desteklenen biçimler: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Desteklenmeyen dosya türü: {{type}}. Desteklenen biçimler: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Desteklenmeyen dosya türü: {{type}}. Desteklenen biçimler: {{formats}}",
+  "Local backend": "Yerel arka uç",
+  "Parse method": "Ayrıştırma yöntemi",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline, PDF metin katmanını yerleşim modelleriyle okur; VLM arka uçları her sayfayı bir görüntü-dil modeline verir — bu daha yavaştır ve vlm model ağırlıklarını gerektirir.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt gömülü metin katmanını okur ve yalnızca okuyamadığı bölümler için OCR'ye geri döner; ocr her zaman OCR çalıştırır ve alt çizgi gibi tanımlayıcıları bozabilir; auto kararı MinerU'ya belge bazında bırakır."
 }

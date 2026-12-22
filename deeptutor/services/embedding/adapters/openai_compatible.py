@@ -164,6 +164,15 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
 
     _MAX_RETRIES = 5
     _MAX_RATE_LIMIT_RETRIES = 8
+    #: A gateway may answer HTTP 400 for a request it accepts moments later
+    #: (SiliconFlow replies ``{"code": 20015, "message": "The parameter is
+    #: invalid"}`` under sustained load, with the very same payload then
+    #: succeeding). A knowledge-base reindex issues thousands of embedding
+    #: requests, so one such refusal must not discard the whole run.
+    _MAX_BAD_REQUEST_RETRIES = 3
+    #: A gateway hiccup (502/503/504) is transient for every provider, so these
+    #: retries are not opt-in: the same request usually succeeds moments later.
+    _MAX_SERVER_ERROR_RETRIES = 5
     _RETRY_BACKOFF = 1.0
     _RATE_LIMIT_BACKOFF = 5.0
 
@@ -254,12 +263,22 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
         last_exc: Exception | None = None
         rate_limit_retries = 0
         transport_retries = 0
+        bad_request_retries = 0
+        server_error_retries = 0
         # 槽位必须 > 限流重试上限：429 的 continue 也消耗 attempt，若循环
         # 先耗尽而 last_exc 仍为 None，会静默落到循环外的 data 引用上
         # （UnboundLocalError）。限流与网络重试各自计数，槽位按两者之和
         # （_MAX_RATE_LIMIT_RETRIES 轮限流 + _MAX_RETRIES 次网络重试
-        # + 1 次 encoding_format 重试）给足。
-        for _attempt in range(1 + self._MAX_RETRIES + self._MAX_RATE_LIMIT_RETRIES + 1):
+        # + 1 次 encoding_format 重试 + _MAX_BAD_REQUEST_RETRIES 次 400
+        # 重试）给足。
+        for _attempt in range(
+            1
+            + self._MAX_RETRIES
+            + self._MAX_RATE_LIMIT_RETRIES
+            + self._MAX_BAD_REQUEST_RETRIES
+            + self._MAX_SERVER_ERROR_RETRIES
+            + 1
+        ):
             try:
                 async with httpx.AsyncClient(
                     timeout=timeout, verify=not disable_ssl_verify_enabled()
@@ -310,6 +329,47 @@ class OpenAICompatibleEmbeddingAdapter(BaseEmbeddingAdapter):
                                 "retrying once with 'float' (%s)",
                                 url,
                             )
+                            continue
+                        if (
+                            500 <= response.status_code < 600
+                            and server_error_retries < self._MAX_SERVER_ERROR_RETRIES
+                        ):
+                            # A gateway hiccup (502/503/504 with an nginx error
+                            # page) is transient by definition. Retrying it keeps
+                            # one bad minute from discarding a multi-hour
+                            # knowledge-base reindex.
+                            server_error_retries += 1
+                            wait = self._RETRY_BACKOFF * (2 ** (server_error_retries - 1))
+                            logger.warning(
+                                "Embedding provider returned HTTP %d "
+                                "(attempt %d/%d); retrying in %.1fs",
+                                response.status_code,
+                                server_error_retries,
+                                self._MAX_SERVER_ERROR_RETRIES,
+                                wait,
+                            )
+                            await asyncio.sleep(wait)
+                            continue
+                        if (
+                            self.retry_transient_bad_request
+                            and response.status_code == 400
+                            and bad_request_retries < self._MAX_BAD_REQUEST_RETRIES
+                        ):
+                            # The gateway refused a request it may accept on a
+                            # later attempt (same payload, same batch, no
+                            # parameter named in the body). Retry with a
+                            # backoff before treating it as a real refusal.
+                            bad_request_retries += 1
+                            wait = self._RETRY_BACKOFF * (2 ** (bad_request_retries - 1))
+                            logger.warning(
+                                "Embedding provider refused the request with HTTP 400 "
+                                "(attempt %d/%d); retrying in %.1fs: %s",
+                                bad_request_retries,
+                                self._MAX_BAD_REQUEST_RETRIES,
+                                wait,
+                                body_text[:200],
+                            )
+                            await asyncio.sleep(wait)
                             continue
                         logger.error(f"HTTP {response.status_code} from {url}: {body_text[:2000]}")
                         raise EmbeddingProviderError(

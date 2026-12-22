@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "A választásos kérdésnek legalább két lehetősége van.",
   "The answer must name existing option keys (multi-choice: A,C)": "A válasznak létező válaszlehetőségi betűket kell megadnia (többszörös választás: A,C).",
   "Supported formats: {{formats}}": "Támogatott formátumok: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Nem támogatott fájltípus: {{type}}. Támogatott formátumok: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Nem támogatott fájltípus: {{type}}. Támogatott formátumok: {{formats}}",
+  "Local backend": "Helyi backend",
+  "Parse method": "Feldolvasási mód",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "a pipeline az elrendező modellekkel olvassa a PDF szövegretegét; a VLM backends minden oldalt egy kép–nyelv modellen futtat át, ami lassabb, és a vlm modell súlyait igényli.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "a txt a beágyazott szövegreteget olvassa, és csak az olvashatatlan részekhez tér vissza az OCR-re; az ocr mindig lefuttatja az OCR-t, és elronthatja az azonosítókat (például az aláhúzásokat); az auto dokumentumonként dönt."
 }

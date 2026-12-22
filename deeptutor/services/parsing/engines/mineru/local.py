@@ -3,7 +3,7 @@
 
 import argparse
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 import logging
@@ -134,6 +134,7 @@ def parse_document_with_mineru_result(
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    cli_options: Sequence[str] = (),
 ) -> LocalParseResult:
     """Parse with MinerU and report *why* a failure happened.
 
@@ -153,6 +154,9 @@ def parse_document_with_mineru_result(
         extra_env: Env vars merged over os.environ for the subprocess (e.g.
             MINERU_MODEL_SOURCE / HF_ENDPOINT so a lazy first-parse model
             download honors the configured source and mirror).
+        cli_options: Extra flags appended to the CLI invocation (e.g.
+            ``["-b", "pipeline"]``). Only the modern ``mineru`` CLI understands
+            them, so the caller decides what to pass.
 
     Returns:
         LocalParseResult: Whether parsing succeeded, and why it failed.
@@ -223,7 +227,7 @@ def parse_document_with_mineru_result(
     interruption_detail = ""
     result = LocalParseResult.failure(LocalParseReason.EXCEPTION, "parse interrupted")
     try:
-        cmd = [mineru_cmd, "-p", str(source_file), "-o", str(temp_output)]
+        cmd = [mineru_cmd, "-p", str(source_file), "-o", str(temp_output), *cli_options]
 
         print(f"🔧 Executing command: {' '.join(cmd)}")
 
@@ -426,6 +430,7 @@ def parse_document_with_mineru(
     on_output: Callable[[str], None] | None = None,
     cli_command: str | None = None,
     extra_env: dict[str, str] | None = None,
+    cli_options: Sequence[str] = (),
 ) -> bool:
     """Parse a supported document or image using MinerU.
 
@@ -442,6 +447,7 @@ def parse_document_with_mineru(
         on_output=on_output,
         cli_command=cli_command,
         extra_env=extra_env,
+        cli_options=cli_options,
     ).ok
 
 

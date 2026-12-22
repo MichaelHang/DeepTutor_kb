@@ -50,6 +50,14 @@ class MinerUParser:
                 "enable_formula": config.enable_formula,
                 "enable_table": config.enable_table,
                 "is_ocr": config.is_ocr,
+                # The local CLI's backend and method change what the same bytes
+                # produce, so a cached parse from one must not be reused for
+                # the other. Cloud mode has its own knobs and ignores both.
+                **(
+                    {"backend": config.backend, "method": config.method}
+                    if not config.is_cloud
+                    else {}
+                ),
                 **(
                     {
                         "segmentation": "source-pages-v1",

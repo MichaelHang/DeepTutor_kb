@@ -111,7 +111,7 @@ class LlamaIndexDocumentLoader:
             # the event loop stalls every other request for the whole PDF
             # (same class of bug as upstream #761/#777). Hand it to a thread.
             try:
-                text, extracted_images, parse_engine = await asyncio.to_thread(
+                text, extracted_images, parse_engine, _parse_error = await asyncio.to_thread(
                     self._parse_document, file_path, kb_dir=kb_dir
                 )
                 scanned_pdf_needs_ocr = (
@@ -128,7 +128,7 @@ class LlamaIndexDocumentLoader:
                         kb_dir=kb_dir,
                     )
                     if fallback[0].strip() or fallback[1]:
-                        text, extracted_images, parse_engine = fallback
+                        text, extracted_images, parse_engine = fallback[0], fallback[1], fallback[2]
                         scanned_pdf_needs_ocr = False
                     else:
                         self._log_scanned_pdf_without_ocr(
@@ -136,6 +136,7 @@ class LlamaIndexDocumentLoader:
                             parse_engine,
                             len(extracted_images),
                         )
+                        self._note_ocr_fallback_failure(file_path, fallback[3])
             except SourcePageError as exc:
                 # Parsing can succeed while the original PDF is unreadable.
                 # Keep that document's failure isolated and visible (#1982).
@@ -180,7 +181,7 @@ class LlamaIndexDocumentLoader:
             supports = getattr(parse_service, "supports", lambda _path: False)
             if supports(path):
                 self.logger.info(f"Parsing image with active document parser: {path.name}")
-                text, extracted_images, parse_engine = await asyncio.to_thread(
+                text, extracted_images, parse_engine, _parse_error = await asyncio.to_thread(
                     self._parse_document, path, parse_service, kb_dir=kb_dir
                 )
                 if text.strip() or extracted_images:
@@ -248,13 +249,15 @@ class LlamaIndexDocumentLoader:
         engine: str | None = None,
         *,
         kb_dir: Path | None = None,
-    ) -> tuple[str, list[_ImageSource], str]:
+    ) -> tuple[str, list[_ImageSource], str, str]:
         """Parse a document through the shared, engine-pluggable parse layer.
 
-        Returns ``(text, extracted_images, engine)``. A parse failure (engine
-        unavailable, unsupported format for the active engine, or models not
-        ready) is logged and the file is skipped — matching the sibling
-        LightRAG/GraphRAG pipelines — rather than aborting the whole batch.
+        Returns ``(text, extracted_images, engine, error)``. A parse failure
+        (engine unavailable, unsupported format for the active engine, or
+        models not ready) is logged and the file is skipped — matching the
+        sibling LightRAG/GraphRAG pipelines — rather than aborting the whole
+        batch. The error text travels back with the result so the caller can
+        report the real cause instead of only the fact that nothing came out.
         """
         from deeptutor.services.parsing import ParserError, get_parse_service
 
@@ -273,7 +276,7 @@ class LlamaIndexDocumentLoader:
                     f"Skipped {file_path.name}: the active document-parsing engine could "
                     f"not handle it ({exc}). Change the engine in Settings → Document Parsing."
                 )
-            return "", [], ""
+            return "", [], "", str(exc)
 
         text = parsed.markdown.strip() or self._text_from_blocks(parsed.blocks)
         if kb_dir is not None and file_path.suffix.lower() == ".pdf":
@@ -299,7 +302,7 @@ class LlamaIndexDocumentLoader:
                 for image in images
                 if image.path.resolve() in by_path
             ]
-        return text, images, str(parsed.engine or "")
+        return text, images, str(parsed.engine or ""), ""
 
     @staticmethod
     def _append_visual_documents(
@@ -356,6 +359,39 @@ class LlamaIndexDocumentLoader:
             engine_label,
             extracted_image_count,
         )
+
+    @staticmethod
+    def _note_ocr_fallback_failure(file_path: Path, fallback_error: str) -> None:
+        """Report the OCR fallback's failure without hiding the primary reason.
+
+        The primary diagnosis is what explains the failure, so it stays the
+        document's reason; the fallback note says which recovery was tried
+        and why it was unavailable. When the primary engine produced no text
+        instead of failing, there is no primary diagnosis to keep, so the
+        fallback's reason becomes the document's reason.
+        """
+        from deeptutor.knowledge.indexing_run import current_run
+        from deeptutor.services.parsing.progress import failure_code
+
+        run = current_run()
+        if run is None:
+            return
+        note = f"The {_PDF_OCR_FALLBACK_ENGINE} OCR fallback was unavailable too"
+        if fallback_error:
+            note = f"{note}: {fallback_error}"
+        record = run.data.get("documents", {}).get(run.source_key(file_path), {})
+        detail = str(record.get("detail") or "")
+        if not detail:
+            run.document(
+                file_path,
+                "failed",
+                reason=failure_code(Exception(fallback_error))
+                if fallback_error
+                else "runtime_failure",
+                detail=note,
+            )
+            return
+        run.document(file_path, "failed", detail=f"{detail} | {note}")
 
     @staticmethod
     def _text_from_blocks(blocks: list[dict] | None) -> str:

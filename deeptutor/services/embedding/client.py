@@ -98,6 +98,7 @@ class EmbeddingClient:
                 "update the visible Endpoint URL instead of relying on hidden path appending."
             )
         adapter_class = _resolve_adapter_class(self.config.binding)
+        spec = EMBEDDING_PROVIDERS.get(self.config.binding)
         self.adapter = adapter_class(
             {
                 "api_key": self.config.api_key,
@@ -108,6 +109,8 @@ class EmbeddingClient:
                 "send_dimensions": self.config.send_dimensions,
                 "request_timeout": self.config.request_timeout,
                 "extra_headers": self.config.extra_headers or {},
+                # Gateways known to refuse a request they accept moments later.
+                "retry_transient_bad_request": bool(spec.transient_bad_request if spec else False),
             }
         )
         self.logger.info(

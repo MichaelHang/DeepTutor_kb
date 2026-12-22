@@ -165,6 +165,17 @@ _DOCLING_MODES = frozenset({DOCLING_MODE_LOCAL, DOCLING_MODE_REMOTE})
 _MINERU_MODEL_VERSIONS = frozenset({"pipeline", "vlm"})
 _MINERU_DOWNLOAD_SOURCES = frozenset({"huggingface", "modelscope"})
 
+# Local MinerU CLI backends (``mineru --backend``). ``pipeline`` runs the
+# layout/OCR/table models; ``vlm-engine`` and ``hybrid-engine`` read the page
+# through a vision-language model, which on Apple Silicon runs through MLX.
+# The ``*-http-client`` variants need a remote OpenAI-compatible server, so
+# they are not offered here.
+MINERU_LOCAL_BACKENDS = ("pipeline", "vlm-engine", "hybrid-engine")
+# ``mineru --method``: ``txt`` reads the PDF text layer, ``ocr`` always runs
+# OCR, ``auto`` lets MinerU classify the document. Only the ``pipeline`` and
+# ``hybrid-*`` backends honour it.
+MINERU_PARSE_METHODS = ("auto", "txt", "ocr")
+
 DOCUMENT_PARSING_ENGINE_TEXT_ONLY = "text_only"
 DOCUMENT_PARSING_ENGINE_MINERU = "mineru"
 DOCUMENT_PARSING_ENGINE_DOCLING = "docling"
@@ -213,6 +224,11 @@ _DEFAULT_MINERU_ENGINE: dict[str, Any] = {
     "model_download_source": "huggingface",
     "model_download_endpoint": "",
     "model_version": "pipeline",
+    # Local-CLI backend and parse method. The pipeline backend reads the PDF
+    # text layer without a vision-language model, which is both faster and
+    # immune to the MLX tokenizer crash the VLM backends hit on Apple Silicon.
+    "backend": "pipeline",
+    "method": "txt",
     # "auto" lets MinerU auto-detect; any other value is forwarded verbatim
     # as the API ``language`` hint (e.g. "ch", "en").
     "language": "auto",
@@ -1385,6 +1401,12 @@ class RuntimeSettingsService:
         model_version = _string(settings.get("model_version")).lower()
         if model_version not in _MINERU_MODEL_VERSIONS:
             model_version = "pipeline"
+        backend = _string(settings.get("backend")).lower().strip()
+        if backend not in MINERU_LOCAL_BACKENDS:
+            backend = "pipeline"
+        method = _string(settings.get("method")).lower().strip()
+        if method not in MINERU_PARSE_METHODS:
+            method = "txt"
         download_source = _string(settings.get("model_download_source")).lower()
         if download_source not in _MINERU_DOWNLOAD_SOURCES:
             download_source = "huggingface"
@@ -1398,6 +1420,8 @@ class RuntimeSettingsService:
             "model_download_source": download_source,
             "model_download_endpoint": _string(settings.get("model_download_endpoint")).rstrip("/"),
             "model_version": model_version,
+            "backend": backend,
+            "method": method,
             "language": language,
             "enable_formula": _coerce_bool(settings.get("enable_formula"), True),
             "enable_table": _coerce_bool(settings.get("enable_table"), True),

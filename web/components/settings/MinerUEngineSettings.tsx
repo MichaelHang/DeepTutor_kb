@@ -18,6 +18,8 @@ import { apiFetch, apiUrl } from "@/lib/api";
 
 type MinerUMode = "local" | "cloud";
 type MinerUModelVersion = "pipeline" | "vlm";
+type MinerUBackend = "pipeline" | "vlm-engine" | "hybrid-engine";
+type MinerUMethod = "auto" | "txt" | "ocr";
 type MinerUDownloadSource = "huggingface" | "modelscope";
 type MinerUDownloadType = "pipeline" | "vlm" | "all";
 
@@ -26,6 +28,8 @@ const DEFAULT_HF_ENDPOINT = "https://huggingface.co";
 const LANGUAGE_AUTO = "auto";
 const TOKEN_MASK = "••••••••••••";
 const MODEL_VERSIONS: MinerUModelVersion[] = ["pipeline", "vlm"];
+const BACKENDS: MinerUBackend[] = ["pipeline", "vlm-engine", "hybrid-engine"];
+const METHODS: MinerUMethod[] = ["auto", "txt", "ocr"];
 const DOWNLOAD_SOURCES: MinerUDownloadSource[] = ["huggingface", "modelscope"];
 const DOWNLOAD_SOURCE_LABELS: Record<MinerUDownloadSource, string> = {
   huggingface: "HuggingFace",
@@ -41,6 +45,8 @@ type MinerUSettings = {
   model_download_source: MinerUDownloadSource;
   model_download_endpoint: string;
   model_version: MinerUModelVersion;
+  backend: MinerUBackend;
+  method: MinerUMethod;
   language: string;
   enable_formula: boolean;
   enable_table: boolean;
@@ -75,6 +81,8 @@ function normalizeDraft(payload: MinerUPayload): MinerUSettings {
       s.model_download_source === "modelscope" ? "modelscope" : "huggingface",
     model_download_endpoint: (s.model_download_endpoint || "").replace(/\/+$/, ""),
     model_version: s.model_version === "vlm" ? "vlm" : "pipeline",
+    backend: BACKENDS.includes(s.backend) ? s.backend : "pipeline",
+    method: METHODS.includes(s.method) ? s.method : "txt",
     language: s.language || "auto",
     enable_formula: Boolean(s.enable_formula),
     enable_table: Boolean(s.enable_table),
@@ -639,6 +647,54 @@ export function MinerUEngineSettings() {
             </select>
           }
         />
+        {!isCloud && (
+          <SettingRow
+            title={t("Local backend")}
+            description={t(
+              "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.",
+            )}
+            control={
+              <select
+                aria-label={t("Local backend")}
+                className={`${nativeSelectClass} w-44`}
+                value={draft.backend}
+                onChange={(e) =>
+                  patch({ backend: e.target.value as MinerUBackend })
+                }
+              >
+                {BACKENDS.map((v) => (
+                  <option key={v} className={selectOptionClass} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        )}
+        {!isCloud && draft.backend !== "vlm-engine" && (
+          <SettingRow
+            title={t("Parse method")}
+            description={t(
+              "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.",
+            )}
+            control={
+              <select
+                aria-label={t("Parse method")}
+                className={`${nativeSelectClass} w-40`}
+                value={draft.method}
+                onChange={(e) =>
+                  patch({ method: e.target.value as MinerUMethod })
+                }
+              >
+                {METHODS.map((v) => (
+                  <option key={v} className={selectOptionClass} value={v}>
+                    {v}
+                  </option>
+                ))}
+              </select>
+            }
+          />
+        )}
         <SettingRow
           title={t("Language")}
           description={t(

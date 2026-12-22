@@ -14,8 +14,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from deeptutor.services.config.runtime_settings import (
+    MINERU_LOCAL_BACKENDS,
     MINERU_MODE_CLOUD,
     MINERU_MODE_LOCAL,
+    MINERU_PARSE_METHODS,
     load_mineru_settings,
 )
 from deeptutor.services.parsing.types import ParserError
@@ -62,6 +64,14 @@ class MinerUConfig:
     model_download_source: str = "huggingface"
     model_download_endpoint: str = ""
     model_version: str = "pipeline"
+    # Local-CLI backend (``mineru --backend``). ``pipeline`` reads the PDF text
+    # layer with the layout/OCR models; the VLM backends hand each page to a
+    # vision-language model, which on Apple Silicon runs through MLX.
+    backend: str = "pipeline"
+    # ``mineru --method``: ``txt`` reads the text layer, ``ocr`` always runs
+    # OCR, ``auto`` lets MinerU classify the document. Honoured by the
+    # ``pipeline`` and ``hybrid-*`` backends only.
+    method: str = "txt"
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -105,6 +115,12 @@ class MinerUConfig:
         return [key for value in values if (key := str(value).strip())]
 
 
+def _choice(value: object, allowed: tuple[str, ...], fallback: str) -> str:
+    """One allowed value, or ``fallback`` for anything else."""
+    candidate = str(value or "").strip().lower()
+    return candidate if candidate in allowed else fallback
+
+
 def resolve_mineru_config() -> MinerUConfig:
     """Load the effective MinerU config from ``document_parsing.json`` (+ env overrides)."""
     settings = load_mineru_settings()
@@ -120,6 +136,8 @@ def resolve_mineru_config() -> MinerUConfig:
         model_download_source=str(settings.get("model_download_source") or "huggingface"),
         model_download_endpoint=str(settings.get("model_download_endpoint") or ""),
         model_version=str(settings.get("model_version") or "pipeline"),
+        backend=_choice(settings.get("backend"), MINERU_LOCAL_BACKENDS, "pipeline"),
+        method=_choice(settings.get("method"), MINERU_PARSE_METHODS, "txt"),
         language=str(settings.get("language") or "auto"),
         enable_formula=bool(settings.get("enable_formula", True)),
         enable_table=bool(settings.get("enable_table", True)),

@@ -6982,5 +6982,9 @@
   "Choice questions need at least two options.": "Для питання з вибором потрібно щонайменше два варіанти.",
   "The answer must name existing option keys (multi-choice: A,C)": "Відповідь має вказувати на наявні варіанти (кілька варіантів: A,C).",
   "Supported formats: {{formats}}": "Підтримувані формати: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Непідтримуваний тип файлу: {{type}}. Підтримувані формати: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Непідтримуваний тип файлу: {{type}}. Підтримувані формати: {{formats}}",
+  "Local backend": "Локальний бекенд",
+  "Parse method": "Метод розпізнавання",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline читає текстовий шар PDF за допомогою моделей компонування; бекенди VLM передають кожну сторінку візуально-мовній моделі — це повільніше й потребує ваг моделі vlm.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt читає вбудований текстовий шар і вдається до OCR лише для фрагментів, які не може прочитати; ocr завжди запускає OCR і може спотворити ідентифікатори, зокрема підкреслення; auto дозволяє MinerU вирішувати для кожного документа."
 }

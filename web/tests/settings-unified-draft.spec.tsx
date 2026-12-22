@@ -460,6 +460,50 @@ it("applies MinerU credentials and clears dirty state cleanly", async () => {
   expect(settings.hasUnsavedChanges).toBe(false);
 });
 
+it("applies the MinerU local backend and parse method", async () => {
+  resources.mineru = {
+    settings: {
+      mode: "local",
+      api_base_url: "https://mineru.net",
+      backend: "pipeline",
+      method: "txt",
+    },
+    api_token_set: false,
+  };
+  render(<App page="mineru" />);
+  await ready();
+  const backend = await screen.findByLabelText("Local backend");
+  const method = await screen.findByLabelText("Parse method");
+  expect(backend).toHaveValue("pipeline");
+  expect(method).toHaveValue("txt");
+
+  fireEvent.change(backend, { target: { value: "hybrid-engine" } });
+  fireEvent.change(method, { target: { value: "ocr" } });
+  expect(settings.draftState).toBe("unsaved");
+  await act(() => settings.applyCatalog());
+
+  const body = JSON.parse(String(writes("/api/settings/mineru")[0][1].body));
+  expect(body.backend).toBe("hybrid-engine");
+  expect(body.method).toBe("ocr");
+});
+
+it("hides the parse method when the VLM backend is selected", async () => {
+  resources.mineru = {
+    settings: {
+      mode: "local",
+      api_base_url: "https://mineru.net",
+      backend: "vlm-engine",
+      method: "txt",
+    },
+    api_token_set: false,
+  };
+  render(<App page="mineru" />);
+  await ready();
+  // The VLM backend ignores --method, so the control must not offer it.
+  expect(await screen.findByLabelText("Local backend")).toHaveValue("vlm-engine");
+  expect(screen.queryByLabelText("Parse method")).toBeNull();
+});
+
 it("applies MinerU credentials from within document-parsing page without leaving unsaved state", async () => {
   resources["document-parsing"] = {
     engine: "mineru",

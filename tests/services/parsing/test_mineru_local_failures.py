@@ -425,3 +425,50 @@ def test_error_without_classification_keeps_old_shape() -> None:
     assert error.code is None
     assert error.detail == ""
     assert str(error) == "boom"
+
+
+# ---------------------------------------------------------------------------
+# Local CLI backend / parse method
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "backend,method,expected",
+    [
+        ("pipeline", "txt", ["-b", "pipeline", "-m", "txt"]),
+        ("pipeline", "ocr", ["-b", "pipeline", "-m", "ocr"]),
+        ("pipeline", "auto", ["-b", "pipeline", "-m", "auto"]),
+        ("hybrid-engine", "auto", ["-b", "hybrid-engine", "-m", "auto"]),
+        # The VLM backend ignores --method, so it must not be passed.
+        ("vlm-engine", "txt", ["-b", "vlm-engine"]),
+    ],
+)
+def test_local_cli_receives_the_configured_backend_and_method(
+    backend: str, method: str, expected: list[str]
+) -> None:
+    config = MinerUConfig(mode="local", backend=backend, method=method)
+
+    assert mineru_backend._local_cli_options(config, "/opt/mineru/bin/mineru") == expected
+
+
+def test_legacy_magic_pdf_gets_no_backend_flags() -> None:
+    """The legacy CLI has neither flag, so passing them would break the parse."""
+    config = MinerUConfig(mode="local", backend="pipeline", method="txt")
+
+    assert mineru_backend._local_cli_options(config, "/opt/mineru/bin/magic-pdf") == []
+
+
+def test_backend_and_method_change_the_parse_signature() -> None:
+    """A cached parse from one backend must not be reused for another."""
+    from deeptutor.services.parsing.engines.mineru.engine import MinerUParser
+
+    parser = MinerUParser()
+    pipeline = parser.signature(MinerUConfig(mode="local", backend="pipeline", method="txt"))
+    ocr = parser.signature(MinerUConfig(mode="local", backend="pipeline", method="ocr"))
+    vlm = parser.signature(MinerUConfig(mode="local", backend="vlm-engine", method="txt"))
+
+    assert pipeline.hash() != ocr.hash()
+    assert pipeline.hash() != vlm.hash()
+    # Cloud mode has its own knobs and ignores both.
+    cloud = parser.signature(MinerUConfig(mode="cloud", backend="pipeline", method="txt"))
+    assert cloud.hash() != pipeline.hash()

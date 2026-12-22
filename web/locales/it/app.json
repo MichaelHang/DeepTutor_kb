@@ -6964,5 +6964,9 @@
   "Choice questions need at least two options.": "Una domanda a scelta richiede almeno due opzioni.",
   "The answer must name existing option keys (multi-choice: A,C)": "La risposta deve indicare le opzioni esistenti (scelta multipla: A,C).",
   "Supported formats: {{formats}}": "Formati supportati: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Tipo di file non supportato: {{type}}. Formati supportati: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Tipo di file non supportato: {{type}}. Formati supportati: {{formats}}",
+  "Local backend": "Backend locale",
+  "Parse method": "Metodo di analisi",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline legge il livello di testo del PDF con i modelli di layout; i backend VLM passano ogni pagina a un modello visione-linguaggio, più lento e che richiede i pesi del modello vlm.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt legge il livello di testo incorporato e ricade sull'OCR solo per i passaggi illeggibili; ocr esegue sempre l'OCR e può alterare gli identificatori come i trattini bassi; auto lascia decidere MinerU documento per documento."
 }

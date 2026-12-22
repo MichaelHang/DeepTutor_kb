@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "選択問題には少なくとも2つの選択肢が必要です。",
   "The answer must name existing option keys (multi-choice: A,C)": "解答には存在する選択肢の記号を入力してください（複数選択：A,C）。",
   "Supported formats: {{formats}}": "対応形式：{{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "サポートされていないファイル形式：{{type}}。対応形式：{{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "サポートされていないファイル形式：{{type}}。対応形式：{{formats}}",
+  "Local backend": "ローカルバックエンド",
+  "Parse method": "解析方法",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline はレイアウトモデルで PDF のテキスト層を読み取ります。VLM バックエンドは各ページを視覚言語モデルに渡すため低速で、vlm モデルの重みも必要です。",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt は埋め込みテキスト層を優先して読み、読めない部分だけを OCR にフォールバックします。ocr は常に OCR を実行し、下線などの識別子を誤って認識することがあります。auto は MinerU が文書ごとに判断します。"
 }

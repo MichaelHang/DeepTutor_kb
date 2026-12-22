@@ -231,6 +231,12 @@ class EmbeddingProviderSpec:
     max_batch_items: int = 256
     # Whether the active default model supports multimodal `contents` input.
     multimodal: bool = False
+    # Whether this gateway is known to answer HTTP 400 for a request it accepts
+    # moments later. SiliconFlow replies `{"code": 20015, "message": "The
+    # parameter is invalid"}` under sustained load; the identical batch then
+    # succeeds. Retrying such a refusal keeps one hiccup from discarding a
+    # multi-hour knowledge-base reindex. Real client errors stay fatal.
+    transient_bad_request: bool = False
 
 
 EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
@@ -335,6 +341,7 @@ EMBEDDING_PROVIDERS: dict[str, EmbeddingProviderSpec] = {
         default_dim=4096,
         max_batch_items=32,
         multimodal=True,
+        transient_bad_request=True,
     ),
     "aliyun": EmbeddingProviderSpec(
         label="Aliyun DashScope",

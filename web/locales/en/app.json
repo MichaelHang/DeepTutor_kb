@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "Choice questions need at least two options.",
   "The answer must name existing option keys (multi-choice: A,C)": "The answer must name existing option keys (multi-choice: A,C)",
   "Supported formats: {{formats}}": "Supported formats: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Unsupported file type: {{type}}. Supported formats: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Unsupported file type: {{type}}. Supported formats: {{formats}}",
+  "Local backend": "Local backend",
+  "Parse method": "Parse method",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document."
 }

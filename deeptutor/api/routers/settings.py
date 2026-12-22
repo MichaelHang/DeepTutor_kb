@@ -457,6 +457,9 @@ class MinerUSettingsUpdate(BaseModel):
     model_download_source: Literal["huggingface", "modelscope"] = "huggingface"
     model_download_endpoint: str = ""
     model_version: Literal["pipeline", "vlm"] = "pipeline"
+    # Local-CLI backend and parse method. Both are ignored in cloud mode.
+    backend: Literal["pipeline", "vlm-engine", "hybrid-engine"] = "pipeline"
+    method: Literal["auto", "txt", "ocr"] = "txt"
     language: str = "auto"
     enable_formula: bool = True
     enable_table: bool = True
@@ -1462,6 +1465,8 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
             "model_download_source": payload.model_download_source,
             "model_download_endpoint": payload.model_download_endpoint,
             "model_version": payload.model_version,
+            "backend": payload.backend,
+            "method": payload.method,
             "language": payload.language,
             "enable_formula": payload.enable_formula,
             "enable_table": payload.enable_table,

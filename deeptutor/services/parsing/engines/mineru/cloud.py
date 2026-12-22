@@ -20,24 +20,27 @@ simplest correct choice (no nested event loop).
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 import io
 import json
 import logging
 from pathlib import Path
-import shutil
 import tempfile
 import time
 import zipfile
 
 import httpx
-from pypdf import PdfReader, PdfWriter
 
 from deeptutor.services.keypool import KeyPool
 
 from .checkpoints import SliceCheckpoint, job_directory
 from .config import MinerUConfig, MinerUError
 from .formats import MINERU_PDF_FORMATS, MINERU_SUPPORTED_FORMATS
+from .slicing import (
+    PdfPart,
+    merge_part_artifacts,
+    pdf_page_count,
+    split_pdf,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -254,34 +257,17 @@ def _pdf_page_count(source_path: Path) -> int | None:
     """Number of pages in a PDF, or ``None`` when pypdf cannot read it (e.g. a
     truncated/encrypted file). ``None`` keeps the legacy single-file behaviour —
     an unreadable PDF goes to MinerU as-is and fails there if it is truly broken."""
-    try:
-        with PdfReader(str(source_path)) as reader:
-            return len(reader.pages)
-    except Exception:
+    count = pdf_page_count(source_path)
+    if count is None:
         logger.warning("Could not count pages of %s; skipping auto-slicing", source_path.name)
-        return None
+    return count
 
 
-def _split_pdf(source_path: Path, max_pages_per_part: int, work_dir: Path) -> list[_PdfPart]:
+def _split_pdf(source_path: Path, max_pages_per_part: int, work_dir: Path) -> list[PdfPart]:
     """Evenly cut ``source_path`` into parts of at most ``max_pages_per_part``
     pages (the last part may be shorter) and write each part PDF into
     ``work_dir``. 250 pages @180 → [180, 70]."""
-    try:
-        with PdfReader(str(source_path)) as reader:
-            total = len(reader.pages)
-            parts: list[_PdfPart] = []
-            for index, start in enumerate(range(0, total, max_pages_per_part), start=1):
-                end = min(start + max_pages_per_part, total)
-                part_path = work_dir / f"{source_path.stem}_part{index:02d}.pdf"
-                writer = PdfWriter()
-                for page_number in range(start, end):
-                    writer.add_page(reader.pages[page_number])
-                with open(part_path, "wb") as out:
-                    writer.write(out)
-                parts.append(_PdfPart(path=part_path, start=start, end=end))
-            return parts
-    except Exception as exc:
-        raise MinerUError(f"Failed to split PDF {source_path.name} into parts: {exc}") from exc
+    return split_pdf(source_path, max_pages_per_part, work_dir)
 
 
 def _merge_part_artifacts(
@@ -297,100 +283,15 @@ def _merge_part_artifacts(
     """Accumulate one part's artifacts: markdown text, ``images/`` (renamed with
     a part prefix so names stay globally unique) and ``content_list`` entries
     (with ``img_path`` rewritten to match)."""
-    md_files = sorted(path for path in part_dir.rglob("*.md") if path.is_file())
-    if not md_files:
-        raise MinerUError(f"MinerU part {part_index} archive contains no markdown output.")
-    content_root = md_files[0].parent
-
-    rename_map = _copy_part_images(content_root / "images", working_dir / "images", part_index)
-
-    markdown = md_files[0].read_text(encoding="utf-8")
-    for original, unique in rename_map.items():
-        markdown = markdown.replace(f"images/{original}", f"images/{unique}")
-    markdown_chunks.append(markdown)
-
-    for content_list_path in sorted(content_root.glob("*_content_list.json")):
-        try:
-            payload = json.loads(content_list_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise MinerUError(
-                f"MinerU part {part_index} content list is unreadable: {exc}"
-            ) from exc
-        if isinstance(payload, list):
-            _offset_page_indices(payload, page_offset, page_count)
-            _rewrite_image_paths(payload, rename_map)
-            content_items.extend(payload)
-
-    # Keep the remaining artifacts (middle/model/layout files, origin PDF, …)
-    # on disk with a part prefix, mirroring the single-file layout as closely
-    # as their per-part nature allows.
-    for extra in sorted(content_root.iterdir()):
-        if not extra.is_file() or extra.suffix.lower() == ".md":
-            continue
-        if extra.name.endswith("_content_list.json"):
-            continue
-        shutil.copyfile(extra, working_dir / f"part{part_index:02d}_{extra.name}")
-
-
-def _offset_page_indices(node: object, offset: int, page_count: int | None) -> None:
-    """Restore zero-based source page indices, including nested content blocks."""
-    if isinstance(node, dict):
-        if "page_idx" in node:
-            index = node["page_idx"]
-            if (
-                type(index) is not int
-                or index < 0
-                or (page_count is not None and index >= page_count)
-            ):
-                raise MinerUError("MinerU slice returned an invalid page_idx")
-            node["page_idx"] = index + offset
-        for value in node.values():
-            _offset_page_indices(value, offset, page_count)
-    elif isinstance(node, list):
-        for value in node:
-            _offset_page_indices(value, offset, page_count)
-
-
-def _copy_part_images(images_dir: Path, target_dir: Path, part_index: int) -> dict[str, str]:
-    """Copy one part's ``images/`` into the merged ``images/`` dir, prefixing
-    each name with the part index so names stay globally unique across parts.
-    Returns ``{original_name: unique_name}``."""
-    if not images_dir.is_dir():
-        return {}
-    target_dir.mkdir(parents=True, exist_ok=True)
-    rename_map: dict[str, str] = {}
-    for image in sorted(images_dir.iterdir()):
-        if not image.is_file():
-            continue
-        unique_name = f"part{part_index:02d}_{image.name}"
-        shutil.copyfile(image, target_dir / unique_name)
-        rename_map[image.name] = unique_name
-    return rename_map
-
-
-def _rewrite_image_paths(node: object, rename_map: dict[str, str]) -> None:
-    """Rewrite ``img_path``/``image_path`` values in a content-list tree to the
-    renamed (part-prefixed) image files."""
-    if isinstance(node, dict):
-        for key, value in node.items():
-            if key in ("img_path", "image_path") and isinstance(value, str):
-                name = value.rsplit("/", 1)[-1]
-                if name in rename_map:
-                    node[key] = value.replace(name, rename_map[name])
-            else:
-                _rewrite_image_paths(value, rename_map)
-    elif isinstance(node, list):
-        for item in node:
-            _rewrite_image_paths(item, rename_map)
-
-
-@dataclass(frozen=True)
-class _PdfPart:
-    """One slice of an oversized PDF: 0-based ``start``, exclusive ``end``."""
-
-    path: Path
-    start: int
-    end: int
+    merge_part_artifacts(
+        part_dir,
+        working_dir,
+        markdown_chunks=markdown_chunks,
+        content_items=content_items,
+        part_index=part_index,
+        page_offset=page_offset,
+        page_count=page_count,
+    )
 
 
 def _request_upload(

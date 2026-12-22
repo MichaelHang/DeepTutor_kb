@@ -401,6 +401,129 @@ def test_loader_reports_scanned_pdf_when_ocr_fallback_is_unavailable(
     assert "Install LiteParse" in caplog.text
 
 
+def test_run_keeps_primary_parser_reason_when_ocr_fallback_also_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fallback must not replace the selected engine's diagnosis.
+
+    The user picked MinerU, so a MinerU timeout or crash is the reason the
+    document failed. The OCR fallback is an internal recovery attempt; when it
+    fails too, its own error may only be added to the report, never replace
+    the primary one.
+    """
+    pytest.importorskip("llama_index.core")
+    from deeptutor.knowledge.indexing_run import IndexingRun
+    from deeptutor.services.parsing import service as parse_service_module
+    from deeptutor.services.parsing.service import ParseService
+    from deeptutor.services.parsing.types import ParserError
+    from deeptutor.services.rag.pipelines.llamaindex import document_loader as loader_module
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import (
+        LlamaIndexDocumentLoader,
+    )
+
+    pdf_path = tmp_path / "manual.pdf"
+    pdf_path.write_bytes(b"stub")
+
+    class _FailingParser:
+        def __init__(self, name: str, message: str) -> None:
+            self._name = name
+            self._message = message
+
+        @classmethod
+        def is_available(cls) -> bool:
+            return True
+
+        def resolve_config(self):
+            return {}
+
+        def supported_formats(self):
+            return frozenset({".pdf"})
+
+        def signature(self, _config):
+            from deeptutor.services.parsing import signature
+
+            return signature.ParserSignature.build(self._name, "1", {})
+
+        def is_ready(self, _config):
+            from deeptutor.services.parsing import base
+
+            return base.ReadinessReport(ready=True, reason="", message="")
+
+        def parse(self, source_path: Path, workdir: Path, *, config, on_output=None) -> None:
+            raise ParserError(self._message)
+
+    def _fake_get_parser(name: str):
+        if str(name).lower() == "liteparse":
+            return _FailingParser(
+                "liteparse", "liteparse isn't installed (pip install deeptutor[parse-liteparse])."
+            )
+        return _FailingParser(
+            "mineru", "Local MinerU parsing timed out: Total parse runtime exceeded 7200 seconds."
+        )
+
+    monkeypatch.setattr(parse_service_module, "get_parser", _fake_get_parser)
+    monkeypatch.setattr(
+        "deeptutor.services.parsing.get_parse_service",
+        lambda: ParseService(cache_root=tmp_path / "parse_cache"),
+    )
+    monkeypatch.setattr(
+        loader_module,
+        "get_embedding_client",
+        lambda: _text_only_embedding_client(),
+    )
+
+    with IndexingRun(tmp_path, [str(pdf_path)]) as run:
+        documents = asyncio.run(LlamaIndexDocumentLoader().load([str(pdf_path)]))
+        assert documents == []
+        failure = run.data["documents"][run.source_key(pdf_path)]
+
+    assert failure["status"] == "failed"
+    # The selected engine's reason survives; the fallback only adds a note.
+    assert failure["reason"] == "timeout"
+    assert "MinerU parsing timed out" in failure["detail"]
+    assert "liteparse" in failure["detail"]
+
+
+def test_run_records_fallback_reason_when_primary_produced_no_text(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without a primary diagnosis, the fallback's reason is the document's reason."""
+    pytest.importorskip("llama_index.core")
+    from deeptutor.knowledge.indexing_run import IndexingRun
+    from deeptutor.services.parsing.types import ParsedDocument, ParserError
+    from deeptutor.services.rag.pipelines.llamaindex import document_loader as loader_module
+    from deeptutor.services.rag.pipelines.llamaindex.document_loader import (
+        LlamaIndexDocumentLoader,
+    )
+
+    pdf_path = tmp_path / "scan.pdf"
+    pdf_path.write_bytes(b"stub")
+
+    _install_sequential_parse_service(
+        monkeypatch,
+        [
+            ParsedDocument(markdown="", engine="pymupdf4llm"),
+            ParserError("liteparse isn't installed (pip install deeptutor[parse-liteparse])."),
+        ],
+    )
+    monkeypatch.setattr(
+        loader_module,
+        "get_embedding_client",
+        lambda: _text_only_embedding_client(),
+    )
+
+    with IndexingRun(tmp_path, [str(pdf_path)]) as run:
+        documents = asyncio.run(LlamaIndexDocumentLoader().load([str(pdf_path)]))
+        assert documents == []
+        failure = run.data["documents"][run.source_key(pdf_path)]
+
+    assert failure["status"] == "failed"
+    assert failure["reason"] == "dependency_missing"
+    assert "liteparse isn't installed" in failure["detail"]
+
+
 def test_loader_does_not_fallback_when_liteparse_already_ran(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

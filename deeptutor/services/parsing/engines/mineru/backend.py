@@ -190,6 +190,21 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
     return output.splitlines()[0][:120] if output else ""
 
 
+def _local_cli_options(config: MinerUConfig, cli_command: str | None) -> list[str]:
+    """Extra flags for the local MinerU CLI: the backend and the parse method.
+
+    The legacy ``magic-pdf`` CLI has neither flag, so it is left alone. The
+    ``--method`` flag is honoured by the ``pipeline`` and ``hybrid-*``
+    backends only, so it is not passed for ``vlm-engine``.
+    """
+    if not cli_command or Path(cli_command).name == "magic-pdf":
+        return []
+    options = ["-b", config.backend]
+    if config.backend == "pipeline" or config.backend.startswith("hybrid"):
+        options += ["-m", config.method]
+    return options
+
+
 def _parse_local(
     source_path: Path,
     output_base: Path,
@@ -199,6 +214,8 @@ def _parse_local(
 ) -> Path:
     """Local-CLI branch: delegate to the existing subprocess parser and return
     the deterministic output directory it writes to (``<base>/<stem>``)."""
+    from .checkpoints import job_directory
+    from .local_parts import LOCAL_PAGES_PER_PART, parse_pdf_in_parts
     from .models import model_env_overrides, render_env_overrides
 
     cli_command = None
@@ -236,13 +253,44 @@ def _parse_local(
     subprocess_env = {**download_env, **render_env_overrides()}
 
     logger.info("Parsing %s via local MinerU CLI (%s)", source_path.name, cli_command or "PATH")
-    result = parse_document_with_mineru_result(
-        str(source_path),
-        str(output_base),
-        on_output=on_output,
-        cli_command=cli_command,
-        extra_env=subprocess_env,
-    )
+    # An oversized PDF is parsed in page ranges, one CLI process each: the CLI
+    # keeps the whole document's rendered pages alive in a single process, which
+    # exhausts memory on a multi-thousand-page manual (Apple Silicon: the MPS
+    # allocation grows past 10 GB and the server dies). The per-range artifacts
+    # are merged back into one document, so the KB still shows a single file.
+    if source_path.suffix.lower() in MINERU_PDF_FORMATS:
+        result = parse_pdf_in_parts(
+            str(source_path),
+            str(output_base),
+            on_output=on_output,
+            cli_command=cli_command,
+            extra_env=subprocess_env,
+            cli_options=_local_cli_options(config, cli_command),
+            # Inject this module's entry point so a caller (or a test) that
+            # replaces it keeps control of the actual parse.
+            parse_one=parse_document_with_mineru_result,
+            # Archive every finished page range, so an interrupted run of a
+            # multi-thousand-page manual resumes instead of starting over.
+            checkpoint_job=job_directory(
+                source_path,
+                config,
+                extra={
+                    "mode": "local",
+                    "backend": config.backend,
+                    "method": config.method,
+                    "pages_per_part": LOCAL_PAGES_PER_PART,
+                },
+            ),
+        )
+    else:
+        result = parse_document_with_mineru_result(
+            str(source_path),
+            str(output_base),
+            on_output=on_output,
+            cli_command=cli_command,
+            extra_env=subprocess_env,
+            cli_options=_local_cli_options(config, cli_command),
+        )
     if not result.ok:
         reason = result.reason or LocalParseReason.EXCEPTION
         message = _LOCAL_FAILURE_MESSAGES[reason].format(detail=result.detail or "no output")

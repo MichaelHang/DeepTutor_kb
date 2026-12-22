@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "選擇題至少要有兩個選項。",
   "The answer must name existing option keys (multi-choice: A,C)": "答案必須填寫已有的選項字母（多選：A,C）。",
   "Supported formats: {{formats}}": "支援格式：{{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "不支援的檔案類型：{{type}}。支援格式：{{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "不支援的檔案類型：{{type}}。支援格式：{{formats}}",
+  "Local backend": "本地後端",
+  "Parse method": "解析方式",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline 用版面模型讀取 PDF 文字層；VLM 後端則逐頁交給視覺語言模型，更慢，且需要下載 vlm 模型權重。",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt 優先讀取內嵌文字層，只對讀不到的片段回退到 OCR；ocr 一律執行 OCR，可能把底線這類識別碼認錯；auto 由 MinerU 依文件自行判斷。"
 }

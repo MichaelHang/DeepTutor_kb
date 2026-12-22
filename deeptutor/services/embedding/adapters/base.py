@@ -169,6 +169,11 @@ class BaseEmbeddingAdapter(ABC):
         self.send_dimensions: Optional[bool] = config.get("send_dimensions")
         self.request_timeout = config.get("request_timeout", 60)
         self.extra_headers = config.get("extra_headers") or {}
+        # Whether this gateway is known to answer HTTP 400 for a request it
+        # accepts moments later (see ``EmbeddingProviderSpec``). Only those
+        # gateways get the refusal retried; a real client error must still
+        # fail fast.
+        self.retry_transient_bad_request = bool(config.get("retry_transient_bad_request", False))
 
     @abstractmethod
     async def embed(self, request: EmbeddingRequest) -> EmbeddingResponse:

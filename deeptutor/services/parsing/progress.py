@@ -50,6 +50,7 @@ def failure_code(exc: BaseException) -> str:
     if (
         isinstance(exc, (FileNotFoundError, ModuleNotFoundError))
         or "not installed" in text
+        or "isn't installed" in text
         or "cli_missing" in text
     ):
         return "dependency_missing"

@@ -6946,5 +6946,9 @@
   "Choice questions need at least two options.": "Câu hỏi lựa chọn cần ít nhất hai lựa chọn.",
   "The answer must name existing option keys (multi-choice: A,C)": "Đáp án phải chỉ ra lựa chọn có sẵn (chọn nhiều: A,C).",
   "Supported formats: {{formats}}": "Định dạng được hỗ trợ: {{formats}}",
-  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Loại tệp không được hỗ trợ: {{type}}. Định dạng được hỗ trợ: {{formats}}"
+  "Unsupported file type: {{type}}. Supported formats: {{formats}}": "Loại tệp không được hỗ trợ: {{type}}. Định dạng được hỗ trợ: {{formats}}",
+  "Local backend": "Backend cục bộ",
+  "Parse method": "Phương thức phân tích",
+  "pipeline reads the PDF text layer with the layout models; the VLM backends read every page through a vision-language model, which is slower and needs the vlm model weights.": "pipeline đọc lớp văn bản của PDF bằng các mô hình bố cục; các backend VLM đưa từng trang qua một mô hình thị giác–ngôn ngữ, chậm hơn và cần trọng số mô hình vlm.",
+  "txt reads the embedded text layer and falls back to OCR only for spans it cannot read; ocr always runs OCR and can mangle identifiers such as underlines; auto lets MinerU decide per document.": "txt đọc lớp văn bản nhúng và chỉ quay về OCR cho những đoạn không đọc được; ocr luôn chạy OCR và có thể làm hỏng các định danh như gạch dưới; auto để MinerU tự quyết định cho từng tài liệu."
 }

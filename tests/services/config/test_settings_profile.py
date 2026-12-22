@@ -112,6 +112,8 @@ def test_export_is_value_free_and_preserves_safe_configuration(tmp_path) -> None
         "mode": "cloud",
         "model_download_source": "huggingface",
         "model_version": "vlm",
+        "backend": "pipeline",
+        "method": "txt",
         "language": "auto",
         "enable_formula": True,
         "enable_table": True,

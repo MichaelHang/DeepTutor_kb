@@ -15982,6 +15982,12 @@ export interface components {
       /** Api Token */
       readonly api_token?: string | readonly string[] | null;
       /**
+       * Backend
+       * @default pipeline
+       * @enum {string}
+       */
+      readonly backend: "pipeline" | "vlm-engine" | "hybrid-engine";
+      /**
        * Enable Formula
        * @default true
        */
@@ -16006,6 +16012,12 @@ export interface components {
        * @default
        */
       readonly local_cli_path: string;
+      /**
+       * Method
+       * @default txt
+       * @enum {string}
+       */
+      readonly method: "auto" | "txt" | "ocr";
       /**
        * Mode
        * @default local

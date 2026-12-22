@@ -8267,6 +8267,16 @@
             ],
             "title": "Api Token"
           },
+          "backend": {
+            "default": "pipeline",
+            "enum": [
+              "pipeline",
+              "vlm-engine",
+              "hybrid-engine"
+            ],
+            "title": "Backend",
+            "type": "string"
+          },
           "enable_formula": {
             "default": true,
             "title": "Enable Formula",
@@ -8290,6 +8300,16 @@
           "local_cli_path": {
             "default": "",
             "title": "Local Cli Path",
+            "type": "string"
+          },
+          "method": {
+            "default": "txt",
+            "enum": [
+              "auto",
+              "txt",
+              "ocr"
+            ],
+            "title": "Method",
             "type": "string"
           },
           "mode": {

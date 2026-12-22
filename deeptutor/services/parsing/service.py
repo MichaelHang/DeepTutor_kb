@@ -154,7 +154,12 @@ class ParseService:
                 )
             return result
         except Exception as exc:
-            if run:
+            # A caller-pinned engine is an internal recovery attempt (today:
+            # the LlamaIndex OCR fallback), and the caller owns its outcome.
+            # Recording it here would replace the primary parser's diagnosis
+            # with the fallback's, so a MinerU timeout or crash would be
+            # reported as "liteparse isn't installed" instead.
+            if run and engine is None:
                 run.document(source, "failed", reason=failure_code(exc), detail=_redact(str(exc)))
             raise
 
