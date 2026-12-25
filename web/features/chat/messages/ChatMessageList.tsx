@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import {
   BookMarked,
@@ -38,6 +39,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import { ActivityFold, FoldCaret } from "@/components/activity";
@@ -88,7 +90,7 @@ import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
-import { turnAnchorKey } from "@/lib/chat-outline";
+import { registerVirtualTurnScroller, turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
 import { useImeComposing } from "@/lib/use-ime-composing";
@@ -1888,6 +1890,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onOpenThread,
   onDeleteThread,
   onDetachThread,
+  scrollRootRef,
 }: {
   messages: ChatMessageItem[];
   isStreaming: boolean;
@@ -1972,6 +1975,14 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread?: (thread: SessionSummary) => Promise<void>;
   /** Detach a thread from this message without deleting its conversation. */
   onDetachThread?: (thread: SessionSummary) => Promise<void>;
+  /**
+   * The element that scrolls this transcript.
+   *
+   * A long conversation renders only the rows near the viewport, and the
+   * scroller is what the window measures itself against. Surfaces without one
+   * keep rendering every row.
+   */
+  scrollRootRef?: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
@@ -2183,10 +2194,60 @@ export const ChatMessageList = memo(function ChatMessageList({
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
 
-  return (
-    <>
-      {messageRows.map(({ msg, originalIndex, pairedUserMessage }, rowIndex) => {
-        const i = originalIndex;
+  // ─── Long transcripts ───
+  //
+  // A conversation of a few hundred messages lays out tens of thousands of
+  // DOM nodes once every bubble, formula and code block is rendered. The
+  // window keeps only the rows near the viewport and measures the rest, so
+  // the cost of a long chat stops growing with its length. Short chats keep
+  // rendering every row: they are cheap, and a reader who selects across
+  // them should not lose text that is not on screen.
+  const [scrollRoot, setScrollRoot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setScrollRoot(scrollRootRef?.current ?? null);
+  }, [scrollRootRef]);
+
+  const virtualize =
+    Boolean(scrollRoot) && messageRows.length >= VIRTUALIZE_MIN_ROWS;
+
+  const rowVirtualizer = useVirtualizer({
+    count: messageRows.length,
+    getScrollElement: () => scrollRoot,
+    estimateSize: () => VIRTUAL_ROW_ESTIMATE,
+    overscan: 6,
+    gap: VIRTUAL_ROW_GAP,
+    enabled: virtualize,
+  });
+
+  /** Bring an off-window turn into view so the navigator can reach it. */
+  const scrollToTurnKey = useCallback(
+    (turnKey: string) => {
+      if (!virtualize) return false;
+      const index = messageRows.findIndex(
+        (row) =>
+          row.msg.role === "user" &&
+          turnAnchorKey(row.msg, row.originalIndex) === turnKey,
+      );
+      if (index < 0) return false;
+      if (rowVirtualizer.getVirtualItems().some((item) => item.index === index)) {
+        // Already rendered — the DOM lookup finds it on its own.
+        return false;
+      }
+      rowVirtualizer.scrollToIndex(index, { align: "start" });
+      return true;
+    },
+    [messageRows, rowVirtualizer, virtualize],
+  );
+
+  useEffect(() => {
+    if (!scrollRoot) return;
+    registerVirtualTurnScroller(scrollRoot, virtualize ? scrollToTurnKey : null);
+    return () => registerVirtualTurnScroller(scrollRoot, null);
+  }, [scrollRoot, virtualize, scrollToTurnKey]);
+
+  const renderRow = (rowIndex: number) => {
+    const { msg, originalIndex, pairedUserMessage } = messageRows[rowIndex];
+    const i = originalIndex;
         if (msg.role === "user") {
           const sib =
             msg.id !== undefined ? siblingsByMessageId.get(msg.id) : undefined;
@@ -2483,12 +2544,52 @@ export const ChatMessageList = memo(function ChatMessageList({
             })()}
           </div>
         );
-      })}
+  };
+
+  if (virtualize) {
+    return (
+      <div
+        className="relative w-full"
+        style={{ height: rowVirtualizer.getTotalSize() }}
+      >
+        {rowVirtualizer.getVirtualItems().map((virtualRow) => (
+          <div
+            key={virtualRow.key}
+            data-index={virtualRow.index}
+            ref={rowVirtualizer.measureElement}
+            className="absolute left-0 top-0 w-full"
+            style={{ transform: `translateY(${virtualRow.start}px)` }}
+          >
+            {renderRow(virtualRow.index)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {messageRows.map((_row, rowIndex) => renderRow(rowIndex))}
     </>
   );
 });
 
 ChatMessageList.displayName = "ChatMessageList";
+
+/**
+ * A transcript shorter than this renders every row: it is cheap, and a reader
+ * who selects across it should not lose text that is off screen.
+ */
+const VIRTUALIZE_MIN_ROWS = 60;
+
+/**
+ * Space between rows, in pixels. Mirrors the `space-y-9` the transcript
+ * column applies to the rows it lays out itself.
+ */
+const VIRTUAL_ROW_GAP = 36;
+
+/** Rough row height before a row has been measured. */
+const VIRTUAL_ROW_ESTIMATE = 240;
 
 /** Above a message handed to someone: their mark and "Handed to <name>". */
 function HandedToBadge({

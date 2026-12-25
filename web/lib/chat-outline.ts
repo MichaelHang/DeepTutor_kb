@@ -157,6 +157,29 @@ export function buildChatOutline(
 }
 
 /**
+ * Bring a windowed transcript's row into view.
+ *
+ * A windowed transcript renders only the rows near the viewport, so the DOM
+ * lookup below can miss a turn that sits far above the fold. The transcript
+ * registers a scroller on its scroll root; it returns true when it had to
+ * move the window, and the DOM lookup then runs on a later frame.
+ */
+export type VirtualTurnScroller = (turnKey: string) => boolean;
+
+const VIRTUAL_TURN_SCROLLER = "__deeptutorVirtualTurnScroller";
+
+/** Register (or clear) the windowing scroller on a transcript's scroll root. */
+export function registerVirtualTurnScroller(
+  container: HTMLElement | null,
+  scroller: VirtualTurnScroller | null,
+): void {
+  if (!container) return;
+  const holder = container as unknown as Record<string, unknown>;
+  if (scroller) holder[VIRTUAL_TURN_SCROLLER] = scroller;
+  else delete holder[VIRTUAL_TURN_SCROLLER];
+}
+
+/**
  * Scroll a transcript to the user bubble represented by an outline entry.
  * Workspace shells own the auto-scroll pin, but the DOM lookup, offset, and
  * optional arrival flash must stay identical wherever the outline appears.
@@ -166,10 +189,29 @@ export function scrollToChatTurn(
   key: string,
   options: { topOffset?: number; flash?: boolean } = {},
 ): boolean {
-  const target = container?.querySelector<HTMLElement>(
+  if (!container) return false;
+
+  const scroller = (container as unknown as Record<string, unknown>)[
+    VIRTUAL_TURN_SCROLLER
+  ];
+  if (typeof scroller === "function") {
+    const handled = (scroller as VirtualTurnScroller)(key);
+    if (handled) {
+      // The row was outside the rendered window. The transcript scrolls it in
+      // and the DOM lookup runs once the row exists.
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => {
+          scrollToChatTurn(container, key, options);
+        });
+      });
+      return true;
+    }
+  }
+
+  const target = container.querySelector<HTMLElement>(
     `[data-turn-key="${key}"]`,
   );
-  if (!container || !target) return false;
+  if (!target) return false;
 
   const offset =
     target.getBoundingClientRect().top - container.getBoundingClientRect().top;

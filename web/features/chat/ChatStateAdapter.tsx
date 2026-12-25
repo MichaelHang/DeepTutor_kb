@@ -529,6 +529,15 @@ type Action =
       trace: MessageTraceMetadata;
     }
   | {
+      type: "SET_MESSAGE_TRACES";
+      entries: Array<{
+        key: string;
+        messageId: number;
+        events: StreamEvent[];
+        trace: MessageTraceMetadata;
+      }>;
+    }
+  | {
       type: "SETTLE_MESSAGE_TRACE";
       key: string;
       messageId: number;
@@ -1465,7 +1474,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               action.resourceSelection !== undefined
                 ? action.resourceSelection
                 : existing.resourceSelection,
-            messages: action.messages,
+            messages: reconcileMessages(existing.messages, action.messages),
             isStreaming: (action.status || "idle") === "running",
             currentStage: "",
             activeTurnId: action.activeTurnId || null,
@@ -1536,11 +1545,18 @@ function reduce(state: ProviderState, action: Action): ProviderState {
     case "SET_MESSAGE_TRACE": {
       const session = state.sessions[action.key];
       if (!session) return state;
-      const messages = session.messages.map((message) =>
-        message.id === action.messageId && message.role === "assistant"
-          ? { ...message, events: action.events, trace: action.trace }
-          : message,
-      );
+      const messages = session.messages.map((message) => {
+        if (message.id !== action.messageId || message.role !== "assistant") {
+          return message;
+        }
+        // The released snapshot holds the same events the row already has.
+        // Handing the row a fresh array with identical content would break
+        // every memo downstream of it for no visible change.
+        if (sameJson(message.events, action.events) && sameJson(message.trace, action.trace)) {
+          return message;
+        }
+        return { ...message, events: action.events, trace: action.trace };
+      });
       return {
         ...state,
         sessions: {
@@ -1548,6 +1564,40 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           [action.key]: { ...session, messages, updatedAt: Date.now() },
         },
       };
+    }
+    case "SET_MESSAGE_TRACES": {
+      // One action for a whole batch of released traces. The per-row action
+      // rebuilt the conversation's message array once per row; a conversation
+      // of a few hundred messages paid that hundreds of times over.
+      if (!action.entries.length) return state;
+      const bySession = new Map<string, typeof action.entries>();
+      for (const entry of action.entries) {
+        const bucket = bySession.get(entry.key);
+        if (bucket) bucket.push(entry);
+        else bySession.set(entry.key, [entry]);
+      }
+      let changed = false;
+      const sessions = { ...state.sessions };
+      for (const [key, entries] of bySession) {
+        const session = sessions[key];
+        if (!session) continue;
+        const byMessageId = new Map(entries.map((entry) => [entry.messageId, entry]));
+        let touched = false;
+        const messages = session.messages.map((message) => {
+          if (message.role !== "assistant") return message;
+          const entry = byMessageId.get(message.id ?? -1);
+          if (!entry) return message;
+          if (sameJson(message.events, entry.events) && sameJson(message.trace, entry.trace)) {
+            return message;
+          }
+          touched = true;
+          return { ...message, events: entry.events, trace: entry.trace };
+        });
+        if (!touched) continue;
+        changed = true;
+        sessions[key] = { ...session, messages, updatedAt: Date.now() };
+      }
+      return changed ? { ...state, sessions } : state;
     }
     case "SETTLE_MESSAGE_TRACE": {
       // The finished message trades its full event list for the compact
@@ -1892,6 +1942,114 @@ export function hydrateMessageAttachments(
     : [];
 }
 
+/** Structural equality for the plain-object parts of a message. */
+function sameJson(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined || a === null || b === null) return false;
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Attachments are flat records of primitives, so field-by-field is exact. */
+function sameAttachments(
+  a: MessageAttachment[] | undefined,
+  b: MessageAttachment[] | undefined,
+): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    const left = a[index];
+    const right = b[index];
+    if (left === right) continue;
+    if (
+      left.type !== right.type ||
+      left.filename !== right.filename ||
+      left.base64 !== right.base64 ||
+      left.url !== right.url ||
+      left.mime_type !== right.mime_type ||
+      left.id !== right.id ||
+      left.extracted_text !== right.extracted_text ||
+      left.generated !== right.generated ||
+      left.size_bytes !== right.size_bytes ||
+      left.origin !== right.origin ||
+      left.workspace_id !== right.workspace_id ||
+      left.workspace_item_id !== right.workspace_item_id ||
+      left.relative_path !== right.relative_path ||
+      left.sha256 !== right.sha256 ||
+      left.title !== right.title ||
+      left.caption !== right.caption
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * True when two hydrated rows would render identically.
+ *
+ * The comparison is deliberately field-by-field rather than a whole-row
+ * stringify: an assistant row carries its event stream, and a few hundred of
+ * them stringify to megabytes on every switch.
+ */
+function sameMessage(a: MessageItem, b: MessageItem): boolean {
+  if (a === b) return true;
+  if (a.id !== b.id || a.role !== b.role || a.content !== b.content) return false;
+  if (a.capability !== b.capability) return false;
+  if ((a.parentMessageId ?? null) !== (b.parentMessageId ?? null)) return false;
+  if ((a.failedSubmissionId ?? null) !== (b.failedSubmissionId ?? null)) return false;
+  if (Boolean(a.failedSubmission) !== Boolean(b.failedSubmission)) return false;
+  if (a.failedSubmissionNoLlmAccess !== b.failedSubmissionNoLlmAccess) return false;
+  if (a.failedSubmissionNeedsReview !== b.failedSubmissionNeedsReview) return false;
+  if (a.failedSubmissionNotSaved !== b.failedSubmissionNotSaved) return false;
+  if (!sameAttachments(a.attachments, b.attachments)) return false;
+  if (!sameJson(a.events, b.events)) return false;
+  if (!sameJson(a.trace, b.trace)) return false;
+  if (!sameJson(a.requestSnapshot, b.requestSnapshot)) return false;
+  if (!sameJson(a.orphanedFailedTurn, b.orphanedFailedTurn)) return false;
+  return true;
+}
+
+/**
+ * Reuse the rows a previous snapshot already held.
+ *
+ * The server sends the same conversation again every time it is opened, but
+ * hydration builds a brand-new object per row. Every message component is
+ * memoized on its row object, so a fresh object per row re-renders the whole
+ * transcript — a few hundred rows of markdown, math and code, several
+ * seconds of main-thread work for a conversation that did not change at all.
+ *
+ * Rows the server actually changed keep their new object; rows it did not
+ * keep the old one, so React can skip them. When nothing changed at all the
+ * previous array is returned unchanged, which keeps the list component's own
+ * memo intact as well.
+ */
+function reconcileMessages(
+  previous: MessageItem[] | undefined,
+  next: MessageItem[],
+): MessageItem[] {
+  if (!previous?.length || !next.length) return next;
+  const byId = new Map<number, MessageItem>();
+  for (const item of previous) {
+    if (item.id != null) byId.set(item.id, item);
+  }
+  let changed = false;
+  const merged = next.map((item) => {
+    if (item.id == null) {
+      changed = true;
+      return item;
+    }
+    const old = byId.get(item.id);
+    if (!old) {
+      changed = true;
+      return item;
+    }
+    if (sameMessage(old, item)) return old;
+    changed = true;
+    return item;
+  });
+  return changed ? merged : previous;
+}
+
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -2192,14 +2350,18 @@ export function ChatStateAdapterProvider({
       traceRequestsRef.current.delete(key);
     }
     const released = traceCacheRef.current.releaseExcept(state.selectedKey);
-    for (const [key, snapshot] of released) {
-      const [sessionId, messageId] = key.split(":");
+    if (released.length) {
       dispatch({
-        type: "SET_MESSAGE_TRACE",
-        key: sessionId,
-        messageId: Number(messageId),
-        events: snapshot.events,
-        trace: snapshot.metadata ?? {},
+        type: "SET_MESSAGE_TRACES",
+        entries: released.map(([cacheKey, snapshot]) => {
+          const [sessionId, messageId] = cacheKey.split(":");
+          return {
+            key: sessionId,
+            messageId: Number(messageId),
+            events: snapshot.events,
+            trace: snapshot.metadata ?? {},
+          };
+        }),
       });
     }
   }, [state.selectedKey]);
@@ -2818,14 +2980,19 @@ export function ChatStateAdapterProvider({
       // Other conversations' opened traces go back to their previews, as on
       // any switch; this one's are moot, its messages are read afresh below.
       // Clearing outright left those traces whole in memory for good.
-      for (const [cacheKey, snapshot] of traceCacheRef.current.releaseExcept(key)) {
-        const [sessionId, messageId] = cacheKey.split(":");
+      const released = traceCacheRef.current.releaseExcept(key);
+      if (released.length) {
         dispatch({
-          type: "SET_MESSAGE_TRACE",
-          key: sessionId,
-          messageId: Number(messageId),
-          events: snapshot.events,
-          trace: snapshot.metadata ?? {},
+          type: "SET_MESSAGE_TRACES",
+          entries: released.map(([cacheKey, snapshot]) => {
+            const [sessionId, messageId] = cacheKey.split(":");
+            return {
+              key: sessionId,
+              messageId: Number(messageId),
+              events: snapshot.events,
+              trace: snapshot.metadata ?? {},
+            };
+          }),
         });
       }
       traceCacheRef.current.clear();

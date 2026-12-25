@@ -815,15 +815,24 @@ export default function ChatWorkspace() {
     setAskHint("");
   }, [state.sessionId]);
   useEffect(() => {
-    if (state.isStreaming || !hasMessages || !state.sessionId) return;
+    const sessionId = state.sessionId;
+    if (state.isStreaming || !hasMessages || !sessionId) return;
+    // The hint is the line the reader is offered before they type, and the
+    // first time a conversation is opened it costs a model call. It waits for
+    // the transcript to settle instead of competing with the switch that is
+    // still painting it.
+    if (sessionLoading) return;
     let cancelled = false;
-    void fetchSessionAskHint(state.sessionId).then((hint) => {
-      if (!cancelled) setAskHint(hint);
-    });
+    const timer = window.setTimeout(() => {
+      void fetchSessionAskHint(sessionId).then((hint) => {
+        if (!cancelled) setAskHint(hint);
+      });
+    }, 400);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
-  }, [state.isStreaming, hasMessages, state.sessionId, state.messages.length]);
+  }, [state.isStreaming, hasMessages, state.sessionId, state.messages.length, sessionLoading]);
   // Time-of-day greeting: seeded once on mount from the user's local clock so
   // the heading stays stable while they're on the page. State (not useMemo)
   // because the random pick would otherwise mismatch SSR ↔ client hydration.
@@ -2953,6 +2962,7 @@ export default function ChatWorkspace() {
                         onOpenThread={openMessageThread}
                         onDeleteThread={deleteMessageThread}
                         onDetachThread={detachMessageThread}
+                        scrollRootRef={messagesContainerRef}
                         />
                       </InlineAnswersProvider>
                       <div
